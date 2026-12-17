@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Printer, X } from 'lucide-react';
+import { Check, Copy, Download, Printer, X } from 'lucide-react';
 import { Invoice, ShopSettings } from '../types/shop';
 import { formatCurrency } from '../store/shopLogic';
 
@@ -283,6 +283,16 @@ export function ReceiptModal({
           <button className="btn" onClick={handleCopySummary}>
             {copied ? <Check size={15} /> : <Copy size={15} />}
             {copied ? 'Copied' : 'Copy Text'}
+          </button>
+          <button
+            className="btn"
+            onClick={async () => {
+              const { downloadInvoicePdf } = await import('../utils/pdfExport');
+              downloadInvoicePdf(invoice, settings);
+            }}
+          >
+            <Download size={15} />
+            Download PDF
           </button>
           <button className="btn btn-primary" onClick={() => window.print()}>
             <Printer size={15} />

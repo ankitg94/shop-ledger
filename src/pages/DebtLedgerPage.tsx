@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  Download,
   Edit3,
   MessageSquare,
   Phone,
@@ -288,13 +289,36 @@ export function DebtLedgerPage() {
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Customers</h3>
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={openNewCustomerModal}
-            >
-              <UserPlus size={14} />
-              Add Customer
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="btn btn-sm"
+                disabled={filteredCustomers.length === 0}
+                onClick={async () => {
+                  const { downloadAllDebtSummaryPdf } = await import(
+                    '../utils/pdfExport'
+                  );
+                  downloadAllDebtSummaryPdf(
+                    filteredCustomers.map((customer) => ({
+                      customer,
+                      balance: customerBalances.get(customer.id) ?? 0,
+                    })),
+                    totalOutstanding,
+                    state.settings,
+                  );
+                }}
+                title="Download all customer dues PDF"
+              >
+                <Download size={13} />
+                All PDF
+              </button>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={openNewCustomerModal}
+              >
+                <UserPlus size={14} />
+                Add
+              </button>
+            </div>
           </div>
 
           <div
@@ -468,7 +492,24 @@ export function DebtLedgerPage() {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const { downloadCustomerLedgerPdf } = await import(
+                        '../utils/pdfExport'
+                      );
+                      downloadCustomerLedgerPdf(
+                        selectedCustomer,
+                        customerLedgerRows,
+                        selectedBalance,
+                        state.settings,
+                      );
+                    }}
+                  >
+                    <Download size={13} />
+                    Download PDF
+                  </button>
                   <button
                     className="btn btn-sm"
                     onClick={() => openEditCustomerModal(selectedCustomer)}

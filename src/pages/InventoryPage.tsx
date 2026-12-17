@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Download,
   Edit3,
   Minus,
   PackagePlus,
@@ -259,10 +260,25 @@ export function InventoryPage() {
             </div>
           </div>
 
-          <button className="btn btn-primary" onClick={openAddModal}>
-            <PackagePlus size={15} />
-            Add Product
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              className="btn"
+              disabled={filteredProducts.length === 0}
+              onClick={async () => {
+                const { downloadInventoryPdf } = await import(
+                  '../utils/pdfExport'
+                );
+                downloadInventoryPdf(filteredProducts, state.settings);
+              }}
+            >
+              <Download size={15} />
+              Download PDF
+            </button>
+            <button className="btn btn-primary" onClick={openAddModal}>
+              <PackagePlus size={15} />
+              Add Product
+            </button>
+          </div>
         </div>
 
         <div className="table-wrap">

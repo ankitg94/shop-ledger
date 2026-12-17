@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Download,
   FileText,
   Minus,
   Plus,
@@ -761,7 +762,7 @@ export function BillingPage() {
                 onChange={(e) => setHistorySearch(e.target.value)}
               />
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {(['all', 'paid', 'partial', 'unpaid'] as const).map((st) => (
                 <button
                   key={st}
@@ -773,6 +774,19 @@ export function BillingPage() {
                   {st.charAt(0).toUpperCase() + st.slice(1)}
                 </button>
               ))}
+              <button
+                className="btn btn-sm"
+                disabled={filteredInvoices.length === 0}
+                onClick={async () => {
+                  const { downloadBillingReportPdf } = await import(
+                    '../utils/pdfExport'
+                  );
+                  downloadBillingReportPdf(filteredInvoices, state.settings);
+                }}
+              >
+                <Download size={14} />
+                Download PDF
+              </button>
             </div>
           </div>
 
