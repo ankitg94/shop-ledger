@@ -543,7 +543,7 @@ export function SettingsPage() {
                   type="tel"
                   value={whatsappInput}
                   onChange={(e) => setWhatsappInput(e.target.value)}
-                  placeholder="919876543210 (with country code)"
+                  placeholder="+91 98765 43210 or 9876543210"
                 />
                 <button type="submit" className="btn">
                   Save

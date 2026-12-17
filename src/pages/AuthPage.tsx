@@ -225,14 +225,14 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
           {view === 'setup' && (
             <div>
               <label className="field-label">
-                WhatsApp Number (for Forgot PIN OTP, with country code)
+                WhatsApp Number (+91 India, for Forgot PIN OTP)
               </label>
               <input
                 className="input"
                 type="tel"
                 value={whatsappNumber}
                 onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="e.g. 919876543210"
+                placeholder="e.g. +91 98765 43210 or 9876543210"
               />
             </div>
           )}

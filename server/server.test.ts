@@ -284,7 +284,7 @@ describe('SQLite + Auth API', () => {
       body: JSON.stringify({
         username: 'owner',
         password: '1111',
-        whatsappNumber: '+91 98765 43210',
+        whatsappNumber: '9876543210',
       }),
     });
     expect(setupRes.status).toBe(201);

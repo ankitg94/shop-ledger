@@ -7,8 +7,18 @@ export type WhatsAppSenderFn = (
   message: string,
 ) => Promise<WhatsAppSendResult>;
 
-export function normalizePhoneDigits(raw: string): string {
-  return raw.replace(/\D/g, '');
+export function normalizePhoneDigits(
+  raw: string,
+  defaultCountryCode = '91',
+): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10) {
+    digits = `${defaultCountryCode}${digits}`;
+  }
+  return digits;
 }
 
 export function maskPhoneNumber(raw: string): string {
@@ -42,7 +52,7 @@ export async function sendWhatsAppMessage(
   // 1. CallMeBot (free personal WhatsApp bot)
   const callMeBotKey = process.env.CALLMEBOT_APIKEY?.trim();
   if (callMeBotKey) {
-    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(digits)}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(callMeBotKey)}`;
+    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(`+${digits}`)}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(callMeBotKey)}`;
     const res = await fetch(url);
     const body = await res.text();
     if (!res.ok || body.toLowerCase().includes('error')) {
