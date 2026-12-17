@@ -335,6 +335,7 @@ export function InventoryPage() {
                 <th className="num">Selling Price</th>
                 <th className="num">Margin</th>
                 <th className="num">Stock</th>
+                <th className="num">Stock Value</th>
                 <th>Quick Adjust</th>
                 <th></th>
               </tr>
@@ -342,13 +343,18 @@ export function InventoryPage() {
             <tbody>
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="empty-state">
+                  <td colSpan={9} className="empty-state">
                     No inventory items found. Click "Add Product" to create one.
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((p) => {
                   const margin = roundMoney(p.sellingPrice - p.costPrice);
+                  const positiveStock = Math.max(0, p.stock);
+                  const retailStockVal = roundMoney(
+                    positiveStock * p.sellingPrice,
+                  );
+                  const costStockVal = roundMoney(positiveStock * p.costPrice);
                   const isOut = p.stock <= 0;
                   const isLow = !isOut && p.stock <= p.lowStockThreshold;
                   return (
@@ -404,6 +410,20 @@ export function InventoryPage() {
                             {formatPackBreakdown(p)}
                           </div>
                         )}
+                      </td>
+                      <td className="num tabular">
+                        <div style={{ fontWeight: 600 }}>
+                          {formatCurrency(retailStockVal, sym)}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                            marginTop: 1,
+                          }}
+                        >
+                          Cost: {formatCurrency(costStockVal, sym)}
+                        </div>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>

@@ -232,7 +232,9 @@ export function downloadInventoryPdf(
 
   autoTable(doc, {
     startY: y,
-    head: [['SKU', 'Product', 'Category', 'Cost', 'Price', 'Stock', 'Status']],
+    head: [
+      ['SKU', 'Product', 'Category', 'Cost', 'Price', 'Stock', 'Stock Value', 'Status'],
+    ],
     body: products.map((p) => {
       const status =
         p.stock <= 0
@@ -241,6 +243,9 @@ export function downloadInventoryPdf(
             ? 'LOW'
             : 'OK';
       const packInfo = formatPackBreakdown(p);
+      const posQty = Math.max(0, p.stock);
+      const retailVal = roundMoney(posQty * p.sellingPrice);
+      const costVal = roundMoney(posQty * p.costPrice);
       return [
         p.sku || '-',
         p.name,
@@ -248,6 +253,7 @@ export function downloadInventoryPdf(
         money(p.costPrice, sym),
         money(p.sellingPrice, sym),
         packInfo ? `${p.stock} ${p.unit} (${packInfo})` : `${p.stock} ${p.unit}`,
+        `${money(retailVal, sym)}\n(Cost: ${money(costVal, sym)})`,
         status,
       ];
     }),
@@ -257,6 +263,7 @@ export function downloadInventoryPdf(
       3: { halign: 'right' },
       4: { halign: 'right' },
       5: { halign: 'right' },
+      6: { halign: 'right' },
     },
   });
 
