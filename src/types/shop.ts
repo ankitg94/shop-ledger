@@ -19,6 +19,8 @@ export interface Product {
   sku: string;
   category: string;
   unit: string;
+  packUnit?: string;
+  unitsPerPack?: number;
   costPrice: number;
   sellingPrice: number;
   stock: number;
@@ -60,6 +62,7 @@ export interface InvoiceItem {
   sku: string;
   unit: string;
   qty: number;
+  stockQty?: number;
   unitPrice: number;
   costPrice: number;
   lineTotal: number;

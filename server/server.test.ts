@@ -16,6 +16,7 @@ import {
   generateId,
   recordCustomerDebtEntry,
   roundMoney,
+  sanitizeProductInput,
 } from '../src/store/shopLogic.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import {
@@ -232,18 +233,7 @@ class MemoryShopStore implements ShopStore {
   async upsertProduct(
     input: Omit<Product, 'id' | 'updatedAt'> & { id?: string },
   ): Promise<Product> {
-    const clean: Product = {
-      id: input.id || generateId('prod'),
-      name: input.name.trim(),
-      sku: input.sku.trim(),
-      category: input.category.trim() || 'General',
-      unit: input.unit.trim() || 'pcs',
-      costPrice: roundMoney(input.costPrice),
-      sellingPrice: roundMoney(input.sellingPrice),
-      stock: roundMoney(input.stock),
-      lowStockThreshold: roundMoney(input.lowStockThreshold),
-      updatedAt: new Date().toISOString(),
-    };
+    const clean = sanitizeProductInput(input);
     const idx = this.state.products.findIndex((p) => p.id === clean.id);
     if (idx >= 0) this.state.products[idx] = clean;
     else this.state.products.unshift(clean);

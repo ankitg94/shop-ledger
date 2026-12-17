@@ -320,6 +320,90 @@ export interface CartLineInput {
   productId: string;
   qty: number;
   unitPrice?: number;
+  sellByPack?: boolean;
+}
+
+export function sanitizeProductInput(
+  input: Omit<Product, 'id' | 'updatedAt'> & { id?: string },
+): Product {
+  if (!input.name || !input.name.trim()) {
+    throw new Error('Product name is required.');
+  }
+  const cleanPackUnit = (input.packUnit ?? '').trim();
+  const rawUnitsPerPack = Number(input.unitsPerPack) || 0;
+  const hasPack = Boolean(cleanPackUnit) && rawUnitsPerPack > 1;
+
+  return {
+    id: input.id || generateId('prod'),
+    name: input.name.trim(),
+    sku: (input.sku ?? '').trim(),
+    category: (input.category ?? '').trim() || 'General',
+    unit: (input.unit ?? '').trim() || 'pcs',
+    packUnit: hasPack ? cleanPackUnit : undefined,
+    unitsPerPack: hasPack ? roundMoney(rawUnitsPerPack) : undefined,
+    costPrice: Math.max(0, roundMoney(Number(input.costPrice) || 0)),
+    sellingPrice: Math.max(0, roundMoney(Number(input.sellingPrice) || 0)),
+    stock: roundMoney(Number(input.stock) || 0),
+    lowStockThreshold: Math.max(
+      0,
+      roundMoney(Number(input.lowStockThreshold) || 0),
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function formatPackBreakdown(product: Product): string {
+  if (
+    !product.packUnit ||
+    !product.unitsPerPack ||
+    product.unitsPerPack <= 1 ||
+    product.stock <= 0
+  ) {
+    return '';
+  }
+  const fullPacks = Math.floor(product.stock / product.unitsPerPack);
+  const remainder = roundMoney(product.stock - fullPacks * product.unitsPerPack);
+  if (fullPacks === 0) return '';
+  if (remainder === 0) {
+    return `${fullPacks} ${product.packUnit}`;
+  }
+  return `${fullPacks} ${product.packUnit} + ${remainder} ${product.unit}`;
+}
+
+export function buildInvoiceItemFromLine(
+  product: Product,
+  line: CartLineInput,
+): InvoiceItem {
+  if (!Number.isFinite(line.qty) || line.qty <= 0) {
+    throw new Error(`Invalid quantity for ${product.name}.`);
+  }
+  const hasPack =
+    Boolean(line.sellByPack) &&
+    Boolean(product.packUnit) &&
+    typeof product.unitsPerPack === 'number' &&
+    product.unitsPerPack > 1;
+  const multiplier = hasPack ? product.unitsPerPack! : 1;
+  const unit = hasPack ? product.packUnit! : product.unit;
+  const defaultUnitPrice = roundMoney(product.sellingPrice * multiplier);
+  const unitPrice =
+    line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
+      ? Math.max(0, roundMoney(line.unitPrice))
+      : defaultUnitPrice;
+  const costPrice = roundMoney(product.costPrice * multiplier);
+  const qty = roundMoney(line.qty);
+  const stockQty = roundMoney(qty * multiplier);
+
+  return {
+    productId: product.id,
+    name: product.name,
+    sku: product.sku,
+    unit,
+    qty,
+    stockQty,
+    unitPrice,
+    costPrice,
+    lineTotal: roundMoney(qty * unitPrice),
+  };
 }
 
 export interface CheckoutInput {
@@ -395,24 +479,7 @@ export function createInvoiceAndUpdateState(
     if (!product) {
       throw new Error('Selected product was not found in inventory.');
     }
-    if (!Number.isFinite(line.qty) || line.qty <= 0) {
-      throw new Error(`Invalid quantity for ${product.name}.`);
-    }
-    const unitPrice =
-      line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
-        ? Math.max(0, roundMoney(line.unitPrice))
-        : product.sellingPrice;
-
-    invoiceItems.push({
-      productId: product.id,
-      name: product.name,
-      sku: product.sku,
-      unit: product.unit,
-      qty: roundMoney(line.qty),
-      unitPrice,
-      costPrice: product.costPrice,
-      lineTotal: roundMoney(line.qty * unitPrice),
-    });
+    invoiceItems.push(buildInvoiceItemFromLine(product, line));
   }
 
   const totals = calculateCheckoutTotals(
@@ -460,9 +527,10 @@ export function createInvoiceAndUpdateState(
   // Deduct sold quantities from inventory
   const qtyByProduct = new Map<string, number>();
   for (const item of invoiceItems) {
+    const deduct = item.stockQty ?? item.qty;
     qtyByProduct.set(
       item.productId,
-      roundMoney((qtyByProduct.get(item.productId) ?? 0) + item.qty),
+      roundMoney((qtyByProduct.get(item.productId) ?? 0) + deduct),
     );
   }
 

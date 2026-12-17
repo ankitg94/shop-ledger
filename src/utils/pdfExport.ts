@@ -7,7 +7,11 @@ import type {
   Product,
   ShopSettings,
 } from '../types/shop';
-import { formatCurrency, roundMoney } from '../store/shopLogic';
+import {
+  formatCurrency,
+  formatPackBreakdown,
+  roundMoney,
+} from '../store/shopLogic';
 
 function pdfSymbol(symbol: string): string {
   if (symbol === '₹') return 'Rs. ';
@@ -236,13 +240,14 @@ export function downloadInventoryPdf(
           : p.stock <= p.lowStockThreshold
             ? 'LOW'
             : 'OK';
+      const packInfo = formatPackBreakdown(p);
       return [
         p.sku || '-',
         p.name,
         p.category,
         money(p.costPrice, sym),
         money(p.sellingPrice, sym),
-        `${p.stock} ${p.unit}`,
+        packInfo ? `${p.stock} ${p.unit} (${packInfo})` : `${p.stock} ${p.unit}`,
         status,
       ];
     }),

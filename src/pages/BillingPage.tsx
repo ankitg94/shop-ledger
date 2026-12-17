@@ -15,6 +15,7 @@ import {
   calculateCheckoutTotals,
   formatCurrency,
   getCustomerBalance,
+  roundMoney,
 } from '../store/shopLogic';
 import { Invoice, InvoicePaymentMode, Product } from '../types/shop';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -23,6 +24,10 @@ interface CartRow {
   productId: string;
   name: string;
   unit: string;
+  packUnit?: string;
+  unitsPerPack?: number;
+  basePrice: number;
+  sellByPack: boolean;
   qty: number;
   unitPrice: number;
   stock: number;
@@ -125,6 +130,10 @@ export function BillingPage() {
           productId: product.id,
           name: product.name,
           unit: product.unit,
+          packUnit: product.packUnit,
+          unitsPerPack: product.unitsPerPack,
+          basePrice: product.sellingPrice,
+          sellByPack: false,
           qty: 1,
           unitPrice: product.sellingPrice,
           stock: product.stock,
@@ -164,6 +173,23 @@ export function BillingPage() {
     );
   };
 
+  const toggleCartSellByPack = (productId: string, sellByPack: boolean) => {
+    setCart((prev) =>
+      prev.map((r) => {
+        if (r.productId !== productId) return r;
+        const mult =
+          sellByPack && r.unitsPerPack && r.unitsPerPack > 1
+            ? r.unitsPerPack
+            : 1;
+        return {
+          ...r,
+          sellByPack,
+          unitPrice: roundMoney(r.basePrice * mult),
+        };
+      }),
+    );
+  };
+
   const handleCheckout = async () => {
     setError(null);
     try {
@@ -172,6 +198,7 @@ export function BillingPage() {
           productId: c.productId,
           qty: c.qty,
           unitPrice: c.unitPrice,
+          sellByPack: c.sellByPack,
         })),
         customerId: customerId || undefined,
         discount: parsedDiscount,
@@ -316,6 +343,11 @@ export function BillingPage() {
                           <div className="product-tile-meta">
                             {product.sku ? `${product.sku} · ` : ''}
                             {product.category}
+                            {product.packUnit &&
+                            product.unitsPerPack &&
+                            product.unitsPerPack > 1
+                              ? ` · 1 ${product.packUnit}=${product.unitsPerPack} ${product.unit}`
+                              : ''}
                           </div>
                         </div>
                         <div className="product-tile-bottom">
@@ -456,6 +488,37 @@ export function BillingPage() {
                         </button>
                       </div>
 
+                      {row.packUnit &&
+                        row.unitsPerPack &&
+                        row.unitsPerPack > 1 && (
+                          <div style={{ display: 'flex', gap: 5 }}>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${
+                                !row.sellByPack ? 'btn-primary' : ''
+                              }`}
+                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              onClick={() =>
+                                toggleCartSellByPack(row.productId, false)
+                              }
+                            >
+                              {row.unit}
+                            </button>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${
+                                row.sellByPack ? 'btn-primary' : ''
+                              }`}
+                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              onClick={() =>
+                                toggleCartSellByPack(row.productId, true)
+                              }
+                            >
+                              {row.packUnit} (×{row.unitsPerPack})
+                            </button>
+                          </div>
+                        )}
+
                       <div
                         style={{
                           display: 'flex',
@@ -532,12 +595,27 @@ export function BillingPage() {
                         </div>
                       </div>
 
-                      {row.qty > row.stock && (
-                        <div style={{ fontSize: 11.5, color: '#d97706' }}>
-                          Note: Selling {row.qty} {row.unit} (system shows{' '}
-                          {row.stock} in stock).
-                        </div>
-                      )}
+                      {(() => {
+                        const mult =
+                          row.sellByPack &&
+                          row.unitsPerPack &&
+                          row.unitsPerPack > 1
+                            ? row.unitsPerPack
+                            : 1;
+                        const neededBase = roundMoney(row.qty * mult);
+                        const activeUnit =
+                          row.sellByPack && row.packUnit
+                            ? row.packUnit
+                            : row.unit;
+                        if (neededBase <= row.stock) return null;
+                        return (
+                          <div style={{ fontSize: 11.5, color: '#d97706' }}>
+                            Note: Selling {row.qty} {activeUnit} (
+                            {neededBase} {row.unit}; system shows {row.stock}{' '}
+                            {row.unit} in stock).
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

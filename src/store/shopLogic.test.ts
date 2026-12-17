@@ -5,10 +5,12 @@ import {
   createDemoState,
   createEmptyState,
   createInvoiceAndUpdateState,
+  formatPackBreakdown,
   getCustomerBalance,
   getTotalOutstandingDebt,
   parseAndValidateBackup,
   recordCustomerDebtEntry,
+  sanitizeProductInput,
 } from './shopLogic';
 
 describe('shopLogic', () => {
@@ -120,5 +122,42 @@ describe('shopLogic', () => {
 
     expect(() => parseAndValidateBackup('{bad json')).toThrow(/Invalid JSON/i);
     expect(() => parseAndValidateBackup('{"foo":1}')).toThrow(/missing required/i);
+  });
+
+  it('handles bulk pack units (box/bori/peti, 1 to 20 units per pack) in billing and stock', () => {
+    const initial = createEmptyState();
+    const biscuit = sanitizeProductInput({
+      name: 'Biscuit Pack',
+      sku: 'SNK-1',
+      category: 'Snacks',
+      unit: 'pcs',
+      packUnit: 'box',
+      unitsPerPack: 20,
+      costPrice: 8,
+      sellingPrice: 10,
+      stock: 45,
+      lowStockThreshold: 10,
+    });
+    initial.products.push(biscuit);
+
+    expect(formatPackBreakdown(biscuit)).toBe('2 box + 5 pcs');
+
+    // Sell 2 boxes (= 40 pcs)
+    const { state: next, invoice } = createInvoiceAndUpdateState(initial, {
+      items: [{ productId: biscuit.id, qty: 2, sellByPack: true }],
+      discount: 0,
+      taxPercent: 0,
+      amountPaid: 400,
+      paymentMode: 'Cash',
+    });
+
+    expect(invoice.items[0].unit).toBe('box');
+    expect(invoice.items[0].qty).toBe(2);
+    expect(invoice.items[0].unitPrice).toBe(200);
+    expect(invoice.items[0].stockQty).toBe(40);
+    expect(invoice.total).toBe(400);
+    // Cost for 2 boxes = 2 * (20 * 8) = 320, profit = 80
+    expect(computeInvoiceProfit(invoice)).toBe(80);
+    expect(next.products[0].stock).toBe(5);
   });
 });

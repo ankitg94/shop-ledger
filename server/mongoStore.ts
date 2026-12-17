@@ -14,10 +14,12 @@ import type {
 import {
   DEFAULT_SETTINGS,
   STORE_VERSION,
+  buildInvoiceItemFromLine,
   calculateCheckoutTotals,
   createDemoState,
   generateId,
   roundMoney,
+  sanitizeProductInput,
 } from '../src/store/shopLogic.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import {
@@ -400,28 +402,21 @@ export class MongoShopStore implements ShopStore {
   async upsertProduct(
     input: Omit<Product, 'id' | 'updatedAt'> & { id?: string },
   ): Promise<Product> {
-    if (!input.name || !input.name.trim()) {
-      throw new Error('Product name is required.');
+    const clean = sanitizeProductInput(input);
+    const updateDoc: Record<string, unknown> = { ...clean };
+    const unsetDoc: Record<string, 1> = {};
+    if (!clean.packUnit) {
+      delete updateDoc.packUnit;
+      delete updateDoc.unitsPerPack;
+      unsetDoc.packUnit = 1;
+      unsetDoc.unitsPerPack = 1;
     }
-    const clean: Product = {
-      id: input.id || generateId('prod'),
-      name: input.name.trim(),
-      sku: (input.sku ?? '').trim(),
-      category: (input.category ?? '').trim() || 'General',
-      unit: (input.unit ?? '').trim() || 'pcs',
-      costPrice: Math.max(0, roundMoney(Number(input.costPrice) || 0)),
-      sellingPrice: Math.max(0, roundMoney(Number(input.sellingPrice) || 0)),
-      stock: roundMoney(Number(input.stock) || 0),
-      lowStockThreshold: Math.max(
-        0,
-        roundMoney(Number(input.lowStockThreshold) || 0),
-      ),
-      updatedAt: new Date().toISOString(),
-    };
 
     await this.products.updateOne(
       { id: clean.id },
-      { $set: clean },
+      Object.keys(unsetDoc).length > 0
+        ? { $set: updateDoc, $unset: unsetDoc }
+        : { $set: updateDoc },
       { upsert: true },
     );
     return clean;
@@ -532,25 +527,7 @@ export class MongoShopStore implements ShopStore {
       if (!product) {
         throw new Error('Selected product was not found in inventory.');
       }
-      if (!Number.isFinite(line.qty) || line.qty <= 0) {
-        throw new Error(`Invalid quantity for ${product.name}.`);
-      }
-
-      const unitPrice =
-        line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
-          ? Math.max(0, roundMoney(line.unitPrice))
-          : product.sellingPrice;
-
-      invoiceItems.push({
-        productId: product.id,
-        name: product.name,
-        sku: product.sku,
-        unit: product.unit,
-        qty: roundMoney(line.qty),
-        unitPrice,
-        costPrice: product.costPrice,
-        lineTotal: roundMoney(line.qty * unitPrice),
-      });
+      invoiceItems.push(buildInvoiceItemFromLine(product, line));
     }
 
     const totals = calculateCheckoutTotals(
@@ -603,9 +580,10 @@ export class MongoShopStore implements ShopStore {
 
     const qtyByProduct = new Map<string, number>();
     for (const item of invoiceItems) {
+      const deduct = item.stockQty ?? item.qty;
       qtyByProduct.set(
         item.productId,
-        roundMoney((qtyByProduct.get(item.productId) ?? 0) + item.qty),
+        roundMoney((qtyByProduct.get(item.productId) ?? 0) + deduct),
       );
     }
 

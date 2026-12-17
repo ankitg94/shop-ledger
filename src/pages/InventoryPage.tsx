@@ -10,10 +10,37 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useShop } from '../store/ShopContext';
-import { formatCurrency, roundMoney } from '../store/shopLogic';
+import {
+  formatCurrency,
+  formatPackBreakdown,
+  roundMoney,
+} from '../store/shopLogic';
 import { Product } from '../types/shop';
 
-const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'ml', 'pack', 'bag', 'bottle', 'box'];
+const UNIT_OPTIONS = [
+  'pcs',
+  'kg',
+  'g',
+  'L',
+  'ml',
+  'pack',
+  'bag',
+  'bottle',
+  'box',
+  'bori',
+  'peti',
+  'dozen',
+];
+const PACK_UNIT_OPTIONS = [
+  '',
+  'box',
+  'bori',
+  'peti',
+  'pack',
+  'bag',
+  'carton',
+  'dozen',
+];
 
 export function InventoryPage() {
   const { state, addOrUpdateProduct, adjustProductStock, deleteProduct } =
@@ -31,6 +58,8 @@ export function InventoryPage() {
     sku: '',
     category: 'Groceries',
     unit: 'pcs',
+    packUnit: '',
+    unitsPerPack: '',
     costPrice: '',
     sellingPrice: '',
     stock: '',
@@ -40,6 +69,7 @@ export function InventoryPage() {
   // Quick restock modal
   const [restockTarget, setRestockTarget] = useState<Product | null>(null);
   const [restockQty, setRestockQty] = useState('10');
+  const [restockByPack, setRestockByPack] = useState(false);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['All']);
@@ -101,6 +131,8 @@ export function InventoryPage() {
       sku: '',
       category: 'Groceries',
       unit: 'pcs',
+      packUnit: '',
+      unitsPerPack: '',
       costPrice: '',
       sellingPrice: '',
       stock: '0',
@@ -116,6 +148,8 @@ export function InventoryPage() {
       sku: product.sku,
       category: product.category,
       unit: product.unit,
+      packUnit: product.packUnit ?? '',
+      unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
       costPrice: String(product.costPrice),
       sellingPrice: String(product.sellingPrice),
       stock: String(product.stock),
@@ -133,6 +167,8 @@ export function InventoryPage() {
       sku: form.sku,
       category: form.category,
       unit: form.unit,
+      packUnit: form.packUnit || undefined,
+      unitsPerPack: Number(form.unitsPerPack) || undefined,
       costPrice: Number(form.costPrice) || 0,
       sellingPrice: Number(form.sellingPrice) || 0,
       stock: Number(form.stock) || 0,
@@ -144,7 +180,15 @@ export function InventoryPage() {
   const handleRestockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!restockTarget) return;
-    const delta = Number(restockQty) || 0;
+    const rawQty = Number(restockQty) || 0;
+    const multiplier =
+      restockByPack &&
+      restockTarget.packUnit &&
+      restockTarget.unitsPerPack &&
+      restockTarget.unitsPerPack > 1
+        ? restockTarget.unitsPerPack
+        : 1;
+    const delta = roundMoney(rawQty * multiplier);
     if (delta !== 0) {
       await adjustProductStock(restockTarget.id, delta);
     }
@@ -313,6 +357,9 @@ export function InventoryPage() {
                         <div style={{ fontWeight: 600 }}>{p.name}</div>
                         <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                           {p.sku ? `SKU: ${p.sku}` : 'No SKU'} · Unit: {p.unit}
+                          {p.packUnit && p.unitsPerPack && p.unitsPerPack > 1
+                            ? ` (1 ${p.packUnit} = ${p.unitsPerPack} ${p.unit})`
+                            : ''}
                         </div>
                       </td>
                       <td>
@@ -346,6 +393,17 @@ export function InventoryPage() {
                           {(isOut || isLow) && <AlertTriangle size={11} />}
                           {p.stock} {p.unit}
                         </span>
+                        {formatPackBreakdown(p) && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-muted)',
+                              marginTop: 2,
+                            }}
+                          >
+                            {formatPackBreakdown(p)}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
@@ -369,7 +427,13 @@ export function InventoryPage() {
                             className="btn btn-sm"
                             onClick={() => {
                               setRestockTarget(p);
-                              setRestockQty('10');
+                              const hasPack = Boolean(
+                                p.packUnit &&
+                                  p.unitsPerPack &&
+                                  p.unitsPerPack > 1,
+                              );
+                              setRestockByPack(hasPack);
+                              setRestockQty(hasPack ? '1' : '10');
                             }}
                           >
                             Restock
@@ -525,6 +589,52 @@ export function InventoryPage() {
                 </div>
               </div>
 
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">
+                    Bulk Pack (Box / Bori / Peti)
+                  </label>
+                  <select
+                    className="select"
+                    value={form.packUnit}
+                    onChange={(e) =>
+                      setForm({ ...form, packUnit: e.target.value })
+                    }
+                  >
+                    {PACK_UNIT_OPTIONS.map((u) => (
+                      <option key={u || 'none'} value={u}>
+                        {u || 'None (single unit only)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">
+                    Units per {form.packUnit || 'Box / Bori / Peti'}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    disabled={!form.packUnit}
+                    className="input tabular"
+                    value={form.unitsPerPack}
+                    onChange={(e) =>
+                      setForm({ ...form, unitsPerPack: e.target.value })
+                    }
+                    placeholder="e.g. 20"
+                  />
+                </div>
+              </div>
+              {form.packUnit && Number(form.unitsPerPack) > 1 && (
+                <div style={{ fontSize: 12, color: 'var(--primary-ink)' }}>
+                  Configured: <strong>1 {form.packUnit}</strong> ={' '}
+                  <strong>
+                    {form.unitsPerPack} {form.unit}
+                  </strong>
+                </div>
+              )}
+
               <div>
                 <label className="field-label">Low Stock Alert Threshold</label>
                 <input
@@ -570,25 +680,74 @@ export function InventoryPage() {
             <div className="modal-header">
               <h3 className="modal-title">Restock — {restockTarget.name}</h3>
             </div>
-            <div className="modal-body">
-              <p style={{ marginTop: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
                 Current stock:{' '}
                 <strong>
                   {restockTarget.stock} {restockTarget.unit}
                 </strong>
+                {formatPackBreakdown(restockTarget)
+                  ? ` (${formatPackBreakdown(restockTarget)})`
+                  : ''}
               </p>
-              <label className="field-label">
-                Add Quantity ({restockTarget.unit})
-              </label>
-              <input
-                type="number"
-                step="any"
-                autoFocus
-                required
-                className="input tabular"
-                value={restockQty}
-                onChange={(e) => setRestockQty(e.target.value)}
-              />
+              {restockTarget.packUnit &&
+                restockTarget.unitsPerPack &&
+                restockTarget.unitsPerPack > 1 && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        !restockByPack ? 'btn-primary' : ''
+                      }`}
+                      onClick={() => setRestockByPack(false)}
+                    >
+                      In {restockTarget.unit}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        restockByPack ? 'btn-primary' : ''
+                      }`}
+                      onClick={() => setRestockByPack(true)}
+                    >
+                      In {restockTarget.packUnit} (×{restockTarget.unitsPerPack}{' '}
+                      {restockTarget.unit})
+                    </button>
+                  </div>
+                )}
+              <div>
+                <label className="field-label">
+                  Add Quantity (
+                  {restockByPack && restockTarget.packUnit
+                    ? restockTarget.packUnit
+                    : restockTarget.unit}
+                  )
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  autoFocus
+                  required
+                  className="input tabular"
+                  value={restockQty}
+                  onChange={(e) => setRestockQty(e.target.value)}
+                />
+              </div>
+              {restockByPack &&
+                restockTarget.packUnit &&
+                restockTarget.unitsPerPack &&
+                restockTarget.unitsPerPack > 1 && (
+                  <div style={{ fontSize: 12, color: 'var(--primary-ink)' }}>
+                    Adds{' '}
+                    <strong>
+                      {roundMoney(
+                        (Number(restockQty) || 0) * restockTarget.unitsPerPack,
+                      )}{' '}
+                      {restockTarget.unit}
+                    </strong>{' '}
+                    to stock.
+                  </div>
+                )}
             </div>
             <div className="modal-footer">
               <button
