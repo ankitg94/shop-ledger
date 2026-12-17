@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
 import {
   Check,
+  Copy,
   Database,
   Download,
+  KeyRound,
+  Lock,
   RotateCcw,
   Save,
   Trash2,
@@ -13,11 +16,14 @@ import { useShop } from '../store/ShopContext';
 export function SettingsPage() {
   const {
     state,
+    authUser,
     storageLabel,
     updateSettings,
     importBackup,
     resetToEmpty,
     loadDemoData,
+    changePassword,
+    regenerateRecoveryCode,
   } = useShop();
 
   const [form, setForm] = useState(state.settings);
@@ -27,6 +33,65 @@ export function SettingsPage() {
     text: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinMsg, setPinMsg] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [newRecoveryCode, setNewRecoveryCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinMsg(null);
+    if (newPin !== confirmPin) {
+      setPinMsg({ type: 'err', text: 'New PIN / passwords do not match.' });
+      return;
+    }
+    try {
+      await changePassword(currentPin, newPin);
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmPin('');
+      setPinMsg({ type: 'ok', text: 'Owner PIN / password updated!' });
+    } catch (err) {
+      setPinMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not update PIN.',
+      });
+    }
+  };
+
+  const handleGenerateRecoveryCode = async () => {
+    setPinMsg(null);
+    try {
+      const code = await regenerateRecoveryCode();
+      setNewRecoveryCode(code);
+      setCopiedCode(false);
+    } catch (err) {
+      setPinMsg({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not generate recovery code.',
+      });
+    }
+  };
+
+  const handleCopyRecovery = async () => {
+    if (!newRecoveryCode) return;
+    try {
+      await navigator.clipboard.writeText(newRecoveryCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Ignore clipboard error
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,6 +400,152 @@ export function SettingsPage() {
               <Trash2 size={14} />
               Clear Data & Start Fresh
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Account Security & Forgot PIN Recovery */}
+      <div className="card" style={{ gridColumn: '1 / -1' }}>
+        <div className="card-header">
+          <h3 className="card-title">
+            <KeyRound
+              size={15}
+              style={{ verticalAlign: '-2px', marginRight: 6 }}
+            />
+            Account Security & Forgot PIN Recovery ({authUser?.username})
+          </h3>
+        </div>
+        <div className="card-body grid-2" style={{ alignItems: 'start' }}>
+          <form
+            onSubmit={handleChangePin}
+            style={{ display: 'flex', flexDirection: 'column', gap: 11 }}
+          >
+            <strong style={{ fontSize: 13.5 }}>Change Owner PIN / Password</strong>
+            <div>
+              <label className="field-label">Current PIN / Password</label>
+              <input
+                type="password"
+                className="input"
+                required
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value)}
+              />
+            </div>
+            <div className="form-grid">
+              <div>
+                <label className="field-label">New PIN / Password</label>
+                <input
+                  type="password"
+                  className="input"
+                  required
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder="Min 4 characters"
+                />
+              </div>
+              <div>
+                <label className="field-label">Confirm New PIN</label>
+                <input
+                  type="password"
+                  className="input"
+                  required
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value)}
+                />
+              </div>
+            </div>
+            {pinMsg && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  fontSize: 12.5,
+                  background:
+                    pinMsg.type === 'ok'
+                      ? 'var(--success-soft)'
+                      : 'var(--danger-soft)',
+                  color:
+                    pinMsg.type === 'ok'
+                      ? 'var(--success-ink)'
+                      : 'var(--danger-ink)',
+                }}
+              >
+                {pinMsg.text}
+              </div>
+            )}
+            <div>
+              <button type="submit" className="btn btn-primary">
+                <Lock size={14} />
+                Update PIN
+              </button>
+            </div>
+          </form>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+            <strong style={{ fontSize: 13.5 }}>
+              Forgot PIN Recovery Code
+            </strong>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Use your Recovery Code on the login screen if you ever forget your
+              PIN. Status:{' '}
+              <strong>
+                {authUser?.hasRecoveryCode ? 'Active' : 'Not yet generated'}
+              </strong>
+              . Generating a new code replaces any previous code.
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void handleGenerateRecoveryCode()}
+              >
+                <KeyRound size={14} />
+                {authUser?.hasRecoveryCode
+                  ? 'Generate New Recovery Code'
+                  : 'Create Recovery Code'}
+              </button>
+            </div>
+
+            {newRecoveryCode && (
+              <div
+                style={{
+                  background: '#0f172a',
+                  color: '#f8fafc',
+                  borderRadius: 8,
+                  padding: '11px 13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <code
+                  style={{
+                    fontSize: 15.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.07em',
+                    fontFamily:
+                      'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  }}
+                >
+                  {newRecoveryCode}
+                </code>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void handleCopyRecovery()}
+                >
+                  {copiedCode ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedCode ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

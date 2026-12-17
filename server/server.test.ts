@@ -174,4 +174,87 @@ describe('SQLite + Auth API', () => {
         .stock,
     ).toBe(riceAfter);
   });
+
+  it('supports Forgot PIN reset with recovery code rotation and PIN change', async () => {
+    const { store, server, baseUrl } = await startTestServer();
+    cleanups.push(
+      () =>
+        new Promise((resolve) => {
+          server.close(async () => {
+            await store.close();
+            resolve();
+          });
+        }),
+    );
+
+    const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'owner', password: '1234' }),
+    });
+    expect(setupRes.status).toBe(201);
+    const oldCookie = setupRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const { recoveryCode } = await setupRes.json();
+    expect(recoveryCode).toMatch(/^SL-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Invalid recovery code fails
+    const badReset = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'owner',
+        recoveryCode: 'SL-0000-0000-0000',
+        newPassword: '5678',
+      }),
+    });
+    expect(badReset.status).toBe(400);
+
+    // Valid recovery code resets PIN, rotates code, invalidates old session
+    const resetRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'owner',
+        recoveryCode: recoveryCode.toLowerCase(),
+        newPassword: '5678',
+      }),
+    });
+    expect(resetRes.status).toBe(200);
+    const newCookie = resetRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const { newRecoveryCode } = await resetRes.json();
+    expect(newRecoveryCode).not.toBe(recoveryCode);
+
+    // Old session cookie was invalidated
+    const oldSessCheck = await fetch(`${baseUrl}/api/state`, {
+      headers: { Cookie: oldCookie },
+    });
+    expect(oldSessCheck.status).toBe(401);
+
+    // Old recovery code cannot be reused
+    const reuseRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'owner',
+        recoveryCode,
+        newPassword: '9999',
+      }),
+    });
+    expect(reuseRes.status).toBe(400);
+
+    // Change PIN while authenticated
+    const changeRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: newCookie },
+      body: JSON.stringify({ currentPassword: '5678', newPassword: '9876' }),
+    });
+    expect(changeRes.status).toBe(200);
+
+    const loginNew = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'owner', password: '9876' }),
+    });
+    expect(loginNew.status).toBe(200);
+  });
 });
