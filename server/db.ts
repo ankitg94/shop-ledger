@@ -45,6 +45,7 @@ function initSchema(db: DatabaseSync): void {
       id TEXT PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
+      recovery_code_hash TEXT,
       role TEXT NOT NULL DEFAULT 'owner',
       created_at TEXT NOT NULL
     );
@@ -138,6 +139,13 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_invoice_items_inv ON invoice_items(invoice_id);
   `);
+
+  const userCols = db
+    .prepare("PRAGMA table_info('users')")
+    .all() as Array<{ name: string }>;
+  if (!userCols.some((c) => c.name === 'recovery_code_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN recovery_code_hash TEXT;');
+  }
 
   const existingSettings = db
     .prepare('SELECT id FROM settings WHERE id = 1')

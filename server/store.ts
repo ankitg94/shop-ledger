@@ -16,11 +16,25 @@ export interface ShopStore {
 
   // Auth & sessions
   hasAnyOwnerAccount(): Promise<boolean>;
-  registerOwner(username: string, password: string): Promise<AuthUser>;
+  registerOwner(
+    username: string,
+    password: string,
+  ): Promise<{ user: AuthUser; recoveryCode: string }>;
   authenticateUser(
     username: string,
     password: string,
   ): Promise<AuthUser | null>;
+  regenerateRecoveryCode(userId: string): Promise<string>;
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void>;
+  resetPasswordWithRecovery(
+    username: string,
+    recoveryOrMasterCode: string,
+    newPassword: string,
+  ): Promise<{ user: AuthUser; newRecoveryCode: string }>;
   createSession(userId: string): Promise<string>;
   getSessionUser(rawToken: string | undefined): Promise<AuthUser | null>;
   deleteSession(rawToken: string | undefined): Promise<void>;
