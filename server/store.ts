@@ -9,7 +9,6 @@ import type {
 } from '../src/types/shop.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import type { AuthUser } from './auth.ts';
-import type { WhatsAppSenderFn } from './whatsapp.ts';
 
 export interface ShopStore {
   readonly engineName: 'mongodb' | 'sqlite';
@@ -20,20 +19,22 @@ export interface ShopStore {
   registerOwner(
     username: string,
     password: string,
-    whatsappNumber?: string,
+    securityQuestion?: string,
+    securityAnswer?: string,
   ): Promise<{ user: AuthUser; recoveryCode: string }>;
   authenticateUser(
     username: string,
     password: string,
   ): Promise<AuthUser | null>;
-  updateWhatsAppNumber(userId: string, whatsappNumber: string): Promise<string>;
-  requestWhatsAppOtp(
+  updateSecurityQuestion(
+    userId: string,
+    securityQuestion: string,
+    securityAnswer: string,
+  ): Promise<string>;
+  getSecurityQuestion(username: string): Promise<string>;
+  resetPinWithSecurityAnswer(
     username: string,
-    sender: WhatsAppSenderFn,
-  ): Promise<{ maskedPhone: string }>;
-  verifyWhatsAppOtpAndResetPin(
-    username: string,
-    otp: string,
+    securityAnswer: string,
     newPassword: string,
   ): Promise<AuthUser>;
   regenerateRecoveryCode(userId: string): Promise<string>;

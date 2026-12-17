@@ -4,14 +4,15 @@ import {
   Copy,
   Database,
   Download,
+  HelpCircle,
   KeyRound,
   Lock,
-  MessageSquare,
   RotateCcw,
   Save,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { SECURITY_QUESTIONS } from '../api/client';
 import { useShop } from '../store/ShopContext';
 
 export function SettingsPage() {
@@ -19,14 +20,13 @@ export function SettingsPage() {
     state,
     authUser,
     storageLabel,
-    whatsappConfigured,
     updateSettings,
     importBackup,
     resetToEmpty,
     loadDemoData,
     changePassword,
     regenerateRecoveryCode,
-    updateWhatsAppNumber,
+    updateSecurityQuestion,
   } = useShop();
 
   const [form, setForm] = useState(state.settings);
@@ -40,10 +40,24 @@ export function SettingsPage() {
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
-  const [whatsappInput, setWhatsappInput] = useState(
-    authUser?.whatsappNumber ?? '',
+  const [secQuestionSelect, setSecQuestionSelect] = useState<string>(
+    authUser?.securityQuestion &&
+      !(SECURITY_QUESTIONS as readonly string[]).includes(
+        authUser.securityQuestion,
+      )
+      ? '__custom__'
+      : authUser?.securityQuestion || SECURITY_QUESTIONS[0],
   );
-  const [whatsappMsg, setWhatsappMsg] = useState<{
+  const [secCustomQuestion, setSecCustomQuestion] = useState(
+    authUser?.securityQuestion &&
+      !(SECURITY_QUESTIONS as readonly string[]).includes(
+        authUser.securityQuestion,
+      )
+      ? authUser.securityQuestion
+      : '',
+  );
+  const [secAnswerInput, setSecAnswerInput] = useState('');
+  const [secMsg, setSecMsg] = useState<{
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
@@ -92,22 +106,27 @@ export function SettingsPage() {
     }
   };
 
-  const handleSaveWhatsApp = async (e: React.FormEvent) => {
+  const handleSaveSecurityQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    setWhatsappMsg(null);
+    setSecMsg(null);
+    const question =
+      secQuestionSelect === '__custom__'
+        ? secCustomQuestion
+        : secQuestionSelect;
     try {
-      await updateWhatsAppNumber(whatsappInput);
-      setWhatsappMsg({
+      await updateSecurityQuestion(question, secAnswerInput);
+      setSecAnswerInput('');
+      setSecMsg({
         type: 'ok',
-        text: 'WhatsApp recovery number saved!',
+        text: 'Security question & answer saved!',
       });
     } catch (err) {
-      setWhatsappMsg({
+      setSecMsg({
         type: 'err',
         text:
           err instanceof Error
             ? err.message
-            : 'Could not save WhatsApp number.',
+            : 'Could not save security question.',
       });
     }
   };
@@ -513,7 +532,7 @@ export function SettingsPage() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <form
-              onSubmit={handleSaveWhatsApp}
+              onSubmit={handleSaveSecurityQuestion}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -523,49 +542,70 @@ export function SettingsPage() {
               }}
             >
               <strong style={{ fontSize: 13.5 }}>
-                <MessageSquare
+                <HelpCircle
                   size={14}
                   style={{ verticalAlign: '-2px', marginRight: 5 }}
                 />
-                WhatsApp Number for Forgot PIN OTP
+                Security Question for Forgot PIN
               </strong>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Server WhatsApp sender:{' '}
+                Current question:{' '}
                 <strong>
-                  {whatsappConfigured
-                    ? 'Configured'
-                    : 'Not configured yet (add CallMeBot / Twilio / Meta env vars)'}
+                  {authUser?.securityQuestion || 'Not set yet'}
                 </strong>
               </div>
+              <select
+                className="select"
+                value={secQuestionSelect}
+                onChange={(e) => setSecQuestionSelect(e.target.value)}
+              >
+                {SECURITY_QUESTIONS.map((q) => (
+                  <option key={q} value={q}>
+                    {q}
+                  </option>
+                ))}
+                <option value="__custom__">
+                  Write my own security question...
+                </option>
+              </select>
+              {secQuestionSelect === '__custom__' && (
+                <input
+                  className="input"
+                  required
+                  value={secCustomQuestion}
+                  onChange={(e) => setSecCustomQuestion(e.target.value)}
+                  placeholder="Enter custom security question"
+                />
+              )}
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="input"
-                  type="tel"
-                  value={whatsappInput}
-                  onChange={(e) => setWhatsappInput(e.target.value)}
-                  placeholder="+91 98765 43210 or 9876543210"
+                  required
+                  value={secAnswerInput}
+                  onChange={(e) => setSecAnswerInput(e.target.value)}
+                  placeholder="New answer (e.g. 15/08/1995 or Mango)"
                 />
                 <button type="submit" className="btn">
                   Save
                 </button>
               </div>
-              {whatsappMsg && (
+              {secMsg && (
                 <div
                   style={{
                     padding: '7px 10px',
                     borderRadius: 6,
                     fontSize: 12.5,
                     background:
-                      whatsappMsg.type === 'ok'
+                      secMsg.type === 'ok'
                         ? 'var(--success-soft)'
                         : 'var(--danger-soft)',
                     color:
-                      whatsappMsg.type === 'ok'
+                      secMsg.type === 'ok'
                         ? 'var(--success-ink)'
                         : 'var(--danger-ink)',
                   }}
                 >
-                  {whatsappMsg.text}
+                  {secMsg.text}
                 </div>
               )}
             </form>

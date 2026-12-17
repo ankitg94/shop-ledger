@@ -21,34 +21,29 @@ import {
 } from '../src/store/shopLogic.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import {
-  OTP_COOLDOWN_MS,
-  OTP_MAX_ATTEMPTS,
-  OTP_TTL_MS,
+  SECURITY_LOCKOUT_MS,
+  SECURITY_MAX_ATTEMPTS,
   SESSION_TTL_MS,
-  generateOtpCode,
   generateRecoveryCode,
-  hashOtp,
   hashPassword,
   hashToken,
   matchesEnvResetCode,
   normalizeRecoveryCode,
+  normalizeSecurityAnswer,
   validateNewPin,
-  verifyOtpHash,
+  validateSecurityPair,
   verifyPassword,
 } from './auth.ts';
 import type { AuthUser } from './auth.ts';
 import type { ShopStore } from './store.ts';
-import { maskPhoneNumber, normalizePhoneDigits } from './whatsapp.ts';
-import type { WhatsAppSenderFn } from './whatsapp.ts';
 
 interface MongoUserDoc extends AuthUser {
   passwordHash: string;
   recoveryCodeHash?: string;
-  whatsappNumber?: string;
-  otpHash?: string | null;
-  otpExpiresAt?: string | null;
-  otpAttempts?: number;
-  otpSentAt?: string | null;
+  securityQuestion?: string;
+  securityAnswerHash?: string;
+  securityAttempts?: number;
+  securityLockedUntil?: string | null;
   createdAt: string;
 }
 
@@ -148,7 +143,8 @@ export class MongoShopStore implements ShopStore {
   async registerOwner(
     username: string,
     password: string,
-    whatsappNumber = '',
+    securityQuestion = '',
+    securityAnswer = '',
   ): Promise<{ user: AuthUser; recoveryCode: string }> {
     if (await this.hasAnyOwnerAccount()) {
       throw new Error('Owner account is already set up. Please sign in.');
@@ -159,11 +155,12 @@ export class MongoShopStore implements ShopStore {
     }
     validateNewPin(password);
 
-    const cleanPhone = normalizePhoneDigits(whatsappNumber);
-    if (whatsappNumber.trim() && cleanPhone.length < 10) {
-      throw new Error(
-        'WhatsApp number must include country code (at least 10 digits, e.g. 9198XXXXXXXX).',
-      );
+    let cleanQ: string | undefined;
+    let answerHash: string | undefined;
+    if (securityQuestion.trim() || securityAnswer.trim()) {
+      const validated = validateSecurityPair(securityQuestion, securityAnswer);
+      cleanQ = validated.question;
+      answerHash = hashPassword(validated.normalizedAnswer);
     }
 
     const recoveryCode = generateRecoveryCode();
@@ -172,13 +169,16 @@ export class MongoShopStore implements ShopStore {
       username: cleanUser,
       role: 'owner',
       hasRecoveryCode: true,
-      whatsappNumber: cleanPhone || undefined,
+      securityQuestion: cleanQ,
     };
 
     await this.users.insertOne({
       ...user,
       passwordHash: hashPassword(password),
       recoveryCodeHash: hashPassword(recoveryCode),
+      securityQuestion: cleanQ,
+      securityAnswerHash: answerHash,
+      securityAttempts: 0,
       createdAt: new Date().toISOString(),
     });
 
@@ -198,129 +198,98 @@ export class MongoShopStore implements ShopStore {
       username: doc.username,
       role: doc.role,
       hasRecoveryCode: Boolean(doc.recoveryCodeHash),
-      whatsappNumber: doc.whatsappNumber,
+      securityQuestion: doc.securityQuestion,
     };
   }
 
-  async updateWhatsAppNumber(
+  async updateSecurityQuestion(
     userId: string,
-    whatsappNumber: string,
+    securityQuestion: string,
+    securityAnswer: string,
   ): Promise<string> {
-    const cleanPhone = normalizePhoneDigits(whatsappNumber);
-    if (cleanPhone.length < 10) {
-      throw new Error(
-        'Enter a valid WhatsApp number with country code (e.g. 9198XXXXXXXX).',
-      );
-    }
+    const { question, normalizedAnswer } = validateSecurityPair(
+      securityQuestion,
+      securityAnswer,
+    );
     const res = await this.users.updateOne(
       { id: userId },
-      { $set: { whatsappNumber: cleanPhone } },
+      {
+        $set: {
+          securityQuestion: question,
+          securityAnswerHash: hashPassword(normalizedAnswer),
+          securityAttempts: 0,
+          securityLockedUntil: null,
+        },
+      },
     );
     if (res.matchedCount === 0) {
       throw new Error('User not found.');
     }
-    return cleanPhone;
+    return question;
   }
 
-  async requestWhatsAppOtp(
-    username: string,
-    sender: WhatsAppSenderFn,
-  ): Promise<{ maskedPhone: string }> {
+  async getSecurityQuestion(username: string): Promise<string> {
     const cleanUser = username.trim().toLowerCase();
     const doc = await this.users.findOne({ username: cleanUser });
     if (!doc) {
       throw new Error('Owner username not found.');
     }
-
-    const targetPhone = normalizePhoneDigits(
-      doc.whatsappNumber || process.env.OWNER_WHATSAPP_NUMBER || '',
-    );
-    if (targetPhone.length < 10) {
+    if (!doc.securityQuestion) {
       throw new Error(
-        'No WhatsApp number saved on this account. Set OWNER_WHATSAPP_NUMBER in Render Environment Variables or save it in Settings.',
+        'No security question is set for this account yet. Use the Recovery Code tab (or set OWNER_RESET_CODE on Render).',
       );
     }
-
-    const now = Date.now();
-    if (doc.otpSentAt) {
-      const elapsed = now - new Date(doc.otpSentAt).getTime();
-      if (elapsed < OTP_COOLDOWN_MS) {
-        const waitSec = Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000);
-        throw new Error(
-          `Please wait ${waitSec}s before requesting another WhatsApp code.`,
-        );
-      }
-    }
-
-    const otp = generateOtpCode();
-    const expiresAt = new Date(now + OTP_TTL_MS).toISOString();
-    const sentAt = new Date(now).toISOString();
-
-    await this.users.updateOne(
-      { id: doc.id },
-      {
-        $set: {
-          otpHash: hashOtp(doc.id, otp),
-          otpExpiresAt: expiresAt,
-          otpAttempts: 0,
-          otpSentAt: sentAt,
-        },
-      },
-    );
-
-    const settings = await this.getSettings();
-    try {
-      await sender(
-        targetPhone,
-        `${settings.shopName}: Your ShopLedger PIN reset OTP is ${otp}. Valid for 10 minutes. Do not share this code.`,
-      );
-    } catch (err) {
-      await this.users.updateOne(
-        { id: doc.id },
-        { $set: { otpHash: null, otpExpiresAt: null, otpSentAt: null } },
-      );
-      throw err;
-    }
-
-    return { maskedPhone: maskPhoneNumber(targetPhone) };
+    return doc.securityQuestion;
   }
 
-  async verifyWhatsAppOtpAndResetPin(
+  async resetPinWithSecurityAnswer(
     username: string,
-    otpInput: string,
+    securityAnswer: string,
     newPassword: string,
   ): Promise<AuthUser> {
     validateNewPin(newPassword);
     const cleanUser = username.trim().toLowerCase();
     const doc = await this.users.findOne({ username: cleanUser });
-    if (!doc || !doc.otpHash || !doc.otpExpiresAt) {
-      throw new Error('No active OTP found. Please send a new WhatsApp OTP.');
-    }
-
-    if (new Date(doc.otpExpiresAt).getTime() <= Date.now()) {
-      await this.users.updateOne(
-        { id: doc.id },
-        { $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 } },
+    if (!doc || !doc.securityQuestion || !doc.securityAnswerHash) {
+      throw new Error(
+        'No security question is set for this account. Use Recovery Code instead.',
       );
-      throw new Error('OTP expired. Please request a new WhatsApp OTP.');
     }
 
-    const nextAttempts = (doc.otpAttempts ?? 0) + 1;
-    if (!verifyOtpHash(doc.id, otpInput, doc.otpHash)) {
-      if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+    const now = Date.now();
+    if (doc.securityLockedUntil) {
+      const lockedUntil = new Date(doc.securityLockedUntil).getTime();
+      if (lockedUntil > now) {
+        const mins = Math.ceil((lockedUntil - now) / 60000);
+        throw new Error(
+          `Too many wrong answers. Try again in ${mins} minute(s) or use Recovery Code.`,
+        );
+      }
+    }
+
+    const normalized = normalizeSecurityAnswer(securityAnswer);
+    if (!verifyPassword(normalized, doc.securityAnswerHash)) {
+      const nextAttempts = (doc.securityAttempts ?? 0) + 1;
+      if (nextAttempts >= SECURITY_MAX_ATTEMPTS) {
+        const lockedUntil = new Date(now + SECURITY_LOCKOUT_MS).toISOString();
         await this.users.updateOne(
           { id: doc.id },
-          { $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 } },
+          {
+            $set: {
+              securityAttempts: 0,
+              securityLockedUntil: lockedUntil,
+            },
+          },
         );
         throw new Error(
-          'Too many wrong OTP attempts. Please request a new WhatsApp OTP.',
+          'Too many wrong answers. Security question locked for 15 minutes.',
         );
       }
       await this.users.updateOne(
         { id: doc.id },
-        { $set: { otpAttempts: nextAttempts } },
+        { $set: { securityAttempts: nextAttempts } },
       );
-      throw new Error('Invalid OTP code.');
+      throw new Error('Incorrect security answer.');
     }
 
     await this.users.updateOne(
@@ -328,9 +297,8 @@ export class MongoShopStore implements ShopStore {
       {
         $set: {
           passwordHash: hashPassword(newPassword),
-          otpHash: null,
-          otpExpiresAt: null,
-          otpAttempts: 0,
+          securityAttempts: 0,
+          securityLockedUntil: null,
         },
       },
     );
@@ -341,7 +309,7 @@ export class MongoShopStore implements ShopStore {
       username: doc.username,
       role: doc.role,
       hasRecoveryCode: Boolean(doc.recoveryCodeHash),
-      whatsappNumber: doc.whatsappNumber,
+      securityQuestion: doc.securityQuestion,
     };
   }
 
@@ -416,7 +384,7 @@ export class MongoShopStore implements ShopStore {
         username: doc.username,
         role: doc.role,
         hasRecoveryCode: true,
-        whatsappNumber: doc.whatsappNumber,
+        securityQuestion: doc.securityQuestion,
       },
       newRecoveryCode,
     };
@@ -451,7 +419,7 @@ export class MongoShopStore implements ShopStore {
       username: user.username,
       role: user.role,
       hasRecoveryCode: Boolean(user.recoveryCodeHash),
-      whatsappNumber: user.whatsappNumber,
+      securityQuestion: user.securityQuestion,
     };
   }
 

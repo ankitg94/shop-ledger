@@ -46,11 +46,10 @@ function initSchema(db: DatabaseSync): void {
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       recovery_code_hash TEXT,
-      whatsapp_number TEXT,
-      otp_hash TEXT,
-      otp_expires_at TEXT,
-      otp_attempts INTEGER NOT NULL DEFAULT 0,
-      otp_sent_at TEXT,
+      security_question TEXT,
+      security_answer_hash TEXT,
+      security_attempts INTEGER NOT NULL DEFAULT 0,
+      security_locked_until TEXT,
       role TEXT NOT NULL DEFAULT 'owner',
       created_at TEXT NOT NULL
     );
@@ -152,20 +151,17 @@ function initSchema(db: DatabaseSync): void {
   if (!colNames.has('recovery_code_hash')) {
     db.exec('ALTER TABLE users ADD COLUMN recovery_code_hash TEXT;');
   }
-  if (!colNames.has('whatsapp_number')) {
-    db.exec('ALTER TABLE users ADD COLUMN whatsapp_number TEXT;');
+  if (!colNames.has('security_question')) {
+    db.exec('ALTER TABLE users ADD COLUMN security_question TEXT;');
   }
-  if (!colNames.has('otp_hash')) {
-    db.exec('ALTER TABLE users ADD COLUMN otp_hash TEXT;');
+  if (!colNames.has('security_answer_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN security_answer_hash TEXT;');
   }
-  if (!colNames.has('otp_expires_at')) {
-    db.exec('ALTER TABLE users ADD COLUMN otp_expires_at TEXT;');
+  if (!colNames.has('security_attempts')) {
+    db.exec('ALTER TABLE users ADD COLUMN security_attempts INTEGER NOT NULL DEFAULT 0;');
   }
-  if (!colNames.has('otp_attempts')) {
-    db.exec('ALTER TABLE users ADD COLUMN otp_attempts INTEGER NOT NULL DEFAULT 0;');
-  }
-  if (!colNames.has('otp_sent_at')) {
-    db.exec('ALTER TABLE users ADD COLUMN otp_sent_at TEXT;');
+  if (!colNames.has('security_locked_until')) {
+    db.exec('ALTER TABLE users ADD COLUMN security_locked_until TEXT;');
   }
 
   const existingSettings = db

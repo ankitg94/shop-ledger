@@ -3,11 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SqliteShopStore } from './sqliteStore.ts';
 import { createApp } from './app.ts';
 
-import type { WhatsAppSenderFn } from './whatsapp.ts';
-
-async function startTestServer(whatsappSender?: WhatsAppSenderFn) {
+async function startTestServer() {
   const store = new SqliteShopStore(':memory:');
-  const app = createApp(store, { whatsappSender });
+  const app = createApp(store);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -260,14 +258,8 @@ describe('SQLite + Auth API', () => {
     expect(loginNew.status).toBe(200);
   });
 
-  it('sends 6-digit OTP to WhatsApp, enforces cooldown/attempt limit, and resets PIN', async () => {
-    const sentMessages: Array<{ phone: string; message: string }> = [];
-    const mockSender: WhatsAppSenderFn = async (phone, message) => {
-      sentMessages.push({ phone, message });
-      return { provider: 'custom' };
-    };
-
-    const { store, server, baseUrl } = await startTestServer(mockSender);
+  it('resets PIN via security question, updates question, and enforces lockout on wrong answers', async () => {
+    const { store, server, baseUrl } = await startTestServer();
     cleanups.push(
       () =>
         new Promise((resolve) => {
@@ -284,57 +276,63 @@ describe('SQLite + Auth API', () => {
       body: JSON.stringify({
         username: 'owner',
         password: '1111',
-        whatsappNumber: '9876543210',
+        securityQuestion: 'What is your Date of Birth? (DD/MM/YYYY)',
+        securityAnswer: '15/08/1995',
       }),
     });
     expect(setupRes.status).toBe(201);
     const oldCookie = setupRes.headers.get('set-cookie')?.split(';')[0] ?? '';
 
-    const otpRes = await fetch(`${baseUrl}/api/auth/forgot-pin/send-otp`, {
+    // Update security question while logged in
+    const updRes = await fetch(`${baseUrl}/api/auth/security-question`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: oldCookie },
+      body: JSON.stringify({
+        securityQuestion: 'What is your favourite food or colour?',
+        securityAnswer: 'Mango',
+      }),
+    });
+    expect(updRes.status).toBe(200);
+
+    // Fetch security question on Forgot PIN
+    const qRes = await fetch(`${baseUrl}/api/auth/forgot-pin/question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'owner' }),
     });
-    expect(otpRes.status).toBe(200);
-    const otpBody = await otpRes.json();
-    expect(otpBody.maskedPhone).toContain('3210');
-    expect(sentMessages).toHaveLength(1);
-    expect(sentMessages[0].phone).toBe('919876543210');
-
-    const match = sentMessages[0].message.match(/\b(\d{6})\b/);
-    expect(match).not.toBeNull();
-    const otp = match![1];
-
-    // Cooldown prevents immediate resend
-    const cooldownRes = await fetch(`${baseUrl}/api/auth/forgot-pin/send-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'owner' }),
+    expect(qRes.status).toBe(200);
+    expect(await qRes.json()).toEqual({
+      securityQuestion: 'What is your favourite food or colour?',
     });
-    expect(cooldownRes.status).toBe(400);
 
-    // Wrong OTP fails
-    const wrongVerify = await fetch(`${baseUrl}/api/auth/forgot-pin/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: 'owner',
-        otp: '000000',
-        newPassword: '2222',
-      }),
-    });
-    expect(wrongVerify.status).toBe(400);
+    // Wrong answer fails
+    const badVerify = await fetch(
+      `${baseUrl}/api/auth/forgot-pin/verify-question`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'owner',
+          securityAnswer: 'Apple',
+          newPassword: '2222',
+        }),
+      },
+    );
+    expect(badVerify.status).toBe(400);
 
-    // Correct OTP resets PIN and invalidates old session
-    const okVerify = await fetch(`${baseUrl}/api/auth/forgot-pin/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: 'owner',
-        otp,
-        newPassword: '2222',
-      }),
-    });
+    // Correct answer (case/whitespace normalized) resets PIN and invalidates old session
+    const okVerify = await fetch(
+      `${baseUrl}/api/auth/forgot-pin/verify-question`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'owner',
+          securityAnswer: '  mango  ',
+          newPassword: '2222',
+        }),
+      },
+    );
     expect(okVerify.status).toBe(200);
 
     const oldSessRes = await fetch(`${baseUrl}/api/state`, {

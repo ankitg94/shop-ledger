@@ -15,16 +15,15 @@ import {
   changeUserPassword,
   createSession,
   deleteSession,
+  getSecurityQuestionInDb,
   getSessionUser,
   hasAnyOwnerAccount,
   regenerateRecoveryCode,
   registerOwner,
-  requestWhatsAppOtpInDb,
   resetPasswordWithRecovery,
-  updateOwnerWhatsApp,
-  verifyWhatsAppOtpInDb,
+  resetPinWithSecurityAnswerInDb,
+  updateSecurityQuestionInDb,
 } from './auth.ts';
-import type { WhatsAppSenderFn } from './whatsapp.ts';
 import {
   adjustProductStockInDb,
   createBillInDb,
@@ -58,9 +57,16 @@ export class SqliteShopStore implements ShopStore {
   async registerOwner(
     username: string,
     password: string,
-    whatsappNumber = '',
+    securityQuestion = '',
+    securityAnswer = '',
   ): Promise<{ user: AuthUser; recoveryCode: string }> {
-    return registerOwner(this.db, username, password, whatsappNumber);
+    return registerOwner(
+      this.db,
+      username,
+      password,
+      securityQuestion,
+      securityAnswer,
+    );
   }
 
   async authenticateUser(
@@ -70,32 +76,34 @@ export class SqliteShopStore implements ShopStore {
     return authenticateUser(this.db, username, password);
   }
 
-  async updateWhatsAppNumber(
+  async updateSecurityQuestion(
     userId: string,
-    whatsappNumber: string,
+    securityQuestion: string,
+    securityAnswer: string,
   ): Promise<string> {
-    return updateOwnerWhatsApp(this.db, userId, whatsappNumber);
-  }
-
-  async requestWhatsAppOtp(
-    username: string,
-    sender: WhatsAppSenderFn,
-  ): Promise<{ maskedPhone: string }> {
-    const settings = getSettingsFromDb(this.db);
-    return requestWhatsAppOtpInDb(
+    return updateSecurityQuestionInDb(
       this.db,
-      username,
-      sender,
-      settings.shopName,
+      userId,
+      securityQuestion,
+      securityAnswer,
     );
   }
 
-  async verifyWhatsAppOtpAndResetPin(
+  async getSecurityQuestion(username: string): Promise<string> {
+    return getSecurityQuestionInDb(this.db, username);
+  }
+
+  async resetPinWithSecurityAnswer(
     username: string,
-    otp: string,
+    securityAnswer: string,
     newPassword: string,
   ): Promise<AuthUser> {
-    return verifyWhatsAppOtpInDb(this.db, username, otp, newPassword);
+    return resetPinWithSecurityAnswerInDb(
+      this.db,
+      username,
+      securityAnswer,
+      newPassword,
+    );
   }
 
   async regenerateRecoveryCode(userId: string): Promise<string> {

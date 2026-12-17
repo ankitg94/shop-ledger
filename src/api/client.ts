@@ -9,12 +9,20 @@ import type {
 } from '../types/shop';
 import type { CheckoutInput } from '../store/shopLogic';
 
+export const SECURITY_QUESTIONS = [
+  'What is your Date of Birth? (DD/MM/YYYY)',
+  'What is your favourite food or colour?',
+  "What is your mother's name?",
+  'What city or town were you born in?',
+  'What was the name of your first school?',
+] as const;
+
 export interface AuthUser {
   id: string;
   username: string;
   role: string;
   hasRecoveryCode?: boolean;
-  whatsappNumber?: string;
+  securityQuestion?: string;
 }
 
 export class ApiError extends Error {
@@ -52,13 +60,22 @@ export const api = {
       user: AuthUser | null;
       database?: string;
       storageLabel?: string;
-      whatsappConfigured?: boolean;
     }>('/api/auth/status'),
 
-  setupOwner: (username: string, password: string, whatsappNumber = '') =>
+  setupOwner: (
+    username: string,
+    password: string,
+    securityQuestion = '',
+    securityAnswer = '',
+  ) =>
     request<{ user: AuthUser; recoveryCode: string }>('/api/auth/setup', {
       method: 'POST',
-      body: JSON.stringify({ username, password, whatsappNumber }),
+      body: JSON.stringify({
+        username,
+        password,
+        securityQuestion,
+        securityAnswer,
+      }),
     }),
 
   login: (username: string, password: string) =>
@@ -67,22 +84,29 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
 
-  sendForgotPinOtp: (username: string) =>
-    request<{ maskedPhone: string }>('/api/auth/forgot-pin/send-otp', {
+  getSecurityQuestion: (username: string) =>
+    request<{ securityQuestion: string }>('/api/auth/forgot-pin/question', {
       method: 'POST',
       body: JSON.stringify({ username }),
     }),
 
-  verifyForgotPinOtp: (username: string, otp: string, newPassword: string) =>
-    request<{ user: AuthUser }>('/api/auth/forgot-pin/verify-otp', {
+  verifySecurityQuestionReset: (
+    username: string,
+    securityAnswer: string,
+    newPassword: string,
+  ) =>
+    request<{ user: AuthUser }>('/api/auth/forgot-pin/verify-question', {
       method: 'POST',
-      body: JSON.stringify({ username, otp, newPassword }),
+      body: JSON.stringify({ username, securityAnswer, newPassword }),
     }),
 
-  updateWhatsAppNumber: (whatsappNumber: string) =>
-    request<{ whatsappNumber: string }>('/api/auth/whatsapp', {
+  updateSecurityQuestion: (
+    securityQuestion: string,
+    securityAnswer: string,
+  ) =>
+    request<{ securityQuestion: string }>('/api/auth/security-question', {
       method: 'PUT',
-      body: JSON.stringify({ whatsappNumber }),
+      body: JSON.stringify({ securityQuestion, securityAnswer }),
     }),
 
   forgotPassword: (

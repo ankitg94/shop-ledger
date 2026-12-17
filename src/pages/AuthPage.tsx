@@ -1,39 +1,45 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  HelpCircle,
   KeyRound,
   Lock,
-  MessageSquare,
-  Send,
   ShieldCheck,
   Store,
 } from 'lucide-react';
+import { SECURITY_QUESTIONS } from '../api/client';
 import { useShop } from '../store/ShopContext';
 
 export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
   const {
     setupOwner,
     login,
-    sendForgotPinOtp,
-    verifyForgotPinOtp,
+    fetchSecurityQuestion,
+    resetPinWithSecurityQuestion,
     resetPinWithRecovery,
     storageLabel,
   } = useShop();
 
   const [view, setView] = useState<'setup' | 'login' | 'forgot'>(mode);
-  const [forgotTab, setForgotTab] = useState<'whatsapp' | 'recovery'>(
-    'whatsapp',
+  const [forgotTab, setForgotTab] = useState<'question' | 'recovery'>(
+    'question',
   );
 
   const [username, setUsername] = useState(mode === 'setup' ? 'owner' : '');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState('');
 
-  const [otpInput, setOtpInput] = useState('');
-  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [sendingOtp, setSendingOtp] = useState(false);
+  // Setup security question fields
+  const [selectedQuestion, setSelectedQuestion] = useState<string>(
+    SECURITY_QUESTIONS[0],
+  );
+  const [customQuestion, setCustomQuestion] = useState('');
+  const [securityAnswer, setSecurityAnswer] = useState('');
+
+  // Forgot PIN fields
+  const [loadedQuestion, setLoadedQuestion] = useState<string | null>(null);
+  const [loadingQuestion, setLoadingQuestion] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,27 +49,30 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     setPassword('');
     setConfirmPassword('');
     setRecoveryCode('');
-    setOtpInput('');
-    setOtpSentTo(null);
+    setSecurityAnswer('');
+    setLoadedQuestion(null);
     setView(next);
   };
 
-  const handleSendWhatsAppOtp = async () => {
+  const handleLoadQuestion = async () => {
     setError(null);
     if (!username.trim()) {
       setError('Enter your username first.');
       return;
     }
-    setSendingOtp(true);
+    setLoadingQuestion(true);
     try {
-      const masked = await sendForgotPinOtp(username);
-      setOtpSentTo(masked);
+      const q = await fetchSecurityQuestion(username);
+      setLoadedQuestion(q);
     } catch (err) {
+      setLoadedQuestion(null);
       setError(
-        err instanceof Error ? err.message : 'Failed to send WhatsApp OTP.',
+        err instanceof Error
+          ? err.message
+          : 'Could not load security question.',
       );
     } finally {
-      setSendingOtp(false);
+      setLoadingQuestion(false);
     }
   };
 
@@ -82,10 +91,20 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     setSubmitting(true);
     try {
       if (view === 'setup') {
-        await setupOwner(username, password, whatsappNumber);
+        const finalQuestion =
+          selectedQuestion === '__custom__'
+            ? customQuestion
+            : selectedQuestion;
+        await setupOwner(username, password, finalQuestion, securityAnswer);
       } else if (view === 'forgot') {
-        if (forgotTab === 'whatsapp') {
-          await verifyForgotPinOtp(username, otpInput, password);
+        if (forgotTab === 'question') {
+          if (!loadedQuestion) {
+            const q = await fetchSecurityQuestion(username);
+            setLoadedQuestion(q);
+            setSubmitting(false);
+            return;
+          }
+          await resetPinWithSecurityQuestion(username, securityAnswer, password);
         } else {
           await resetPinWithRecovery(username, recoveryCode, password);
         }
@@ -123,7 +142,11 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
           }}
         >
           <div className="brand-icon" style={{ width: 42, height: 42 }}>
-            {view === 'forgot' ? <KeyRound size={21} /> : <Store size={22} />}
+            {view === 'forgot' ? (
+              <HelpCircle size={21} />
+            ) : (
+              <Store size={22} />
+            )}
           </div>
           <div>
             <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>
@@ -143,7 +166,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
               {view === 'setup'
                 ? 'Secure your shop database before opening'
                 : view === 'forgot'
-                  ? 'Get a 6-digit OTP on your WhatsApp or use Recovery Code'
+                  ? 'Answer your security question (like DOB) or use Recovery Code'
                   : 'Sign in to access billing, debt ledger & inventory'}
             </p>
           </div>
@@ -182,15 +205,15 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             <button
               type="button"
               className={`btn btn-sm ${
-                forgotTab === 'whatsapp' ? 'btn-primary' : ''
+                forgotTab === 'question' ? 'btn-primary' : ''
               }`}
               onClick={() => {
-                setForgotTab('whatsapp');
+                setForgotTab('question');
                 setError(null);
               }}
             >
-              <MessageSquare size={14} />
-              WhatsApp OTP
+              <HelpCircle size={14} />
+              Security Question
             </button>
             <button
               type="button"
@@ -211,77 +234,106 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label className="field-label">Username</label>
-            <input
-              className="input"
-              required
-              autoFocus
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. owner"
-            />
-          </div>
-
-          {view === 'setup' && (
-            <div>
-              <label className="field-label">
-                WhatsApp Number (+91 India, for Forgot PIN OTP)
-              </label>
+            <div style={{ display: 'flex', gap: 8 }}>
               <input
                 className="input"
-                type="tel"
-                value={whatsappNumber}
-                onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="e.g. +91 98765 43210 or 9876543210"
+                required
+                autoFocus
+                autoComplete="username"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (view === 'forgot') setLoadedQuestion(null);
+                }}
+                placeholder="e.g. owner"
               />
-            </div>
-          )}
-
-          {view === 'forgot' && forgotTab === 'whatsapp' && (
-            <>
-              <div>
+              {view === 'forgot' && forgotTab === 'question' && (
                 <button
                   type="button"
                   className="btn"
-                  style={{ width: '100%' }}
-                  disabled={sendingOtp}
-                  onClick={() => void handleSendWhatsAppOtp()}
+                  disabled={loadingQuestion}
+                  onClick={() => void handleLoadQuestion()}
                 >
-                  <Send size={14} />
-                  {sendingOtp
-                    ? 'Sending OTP...'
-                    : otpSentTo
-                      ? 'Resend WhatsApp OTP'
-                      : 'Send 6-Digit OTP to WhatsApp'}
+                  {loadingQuestion ? 'Loading...' : 'Find'}
                 </button>
-                {otpSentTo && (
-                  <div
-                    style={{
-                      marginTop: 7,
-                      fontSize: 12,
-                      color: 'var(--success-ink)',
-                      background: 'var(--success-soft)',
-                      padding: '7px 10px',
-                      borderRadius: 6,
-                    }}
-                  >
-                    OTP sent to WhatsApp <strong>{otpSentTo}</strong> (valid 10
-                    minutes).
-                  </div>
-                )}
+              )}
+            </div>
+          </div>
+
+          {view === 'setup' && (
+            <>
+              <div>
+                <label className="field-label">
+                  Security Question (for Forgot PIN) *
+                </label>
+                <select
+                  className="select"
+                  value={selectedQuestion}
+                  onChange={(e) => setSelectedQuestion(e.target.value)}
+                >
+                  {SECURITY_QUESTIONS.map((q) => (
+                    <option key={q} value={q}>
+                      {q}
+                    </option>
+                  ))}
+                  <option value="__custom__">
+                    Write my own security question...
+                  </option>
+                </select>
+              </div>
+              {selectedQuestion === '__custom__' && (
+                <div>
+                  <label className="field-label">Your Custom Question *</label>
+                  <input
+                    className="input"
+                    required
+                    value={customQuestion}
+                    onChange={(e) => setCustomQuestion(e.target.value)}
+                    placeholder="e.g. What is my lucky number?"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="field-label">Security Answer *</label>
+                <input
+                  className="input"
+                  required
+                  value={securityAnswer}
+                  onChange={(e) => setSecurityAnswer(e.target.value)}
+                  placeholder="e.g. 15/08/1995 or Mango"
+                />
+              </div>
+            </>
+          )}
+
+          {view === 'forgot' && forgotTab === 'question' && loadedQuestion && (
+            <>
+              <div
+                style={{
+                  background: 'var(--surface-subtle)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 7,
+                  padding: '9px 11px',
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Your Security Question
+                </div>
+                <strong style={{ display: 'block', marginTop: 2 }}>
+                  {loadedQuestion}
+                </strong>
               </div>
 
               <div>
-                <label className="field-label">6-Digit WhatsApp OTP</label>
+                <label className="field-label">Your Answer *</label>
                 <input
-                  className="input tabular"
+                  className="input"
                   required
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value)}
-                  placeholder="Enter 6-digit code"
-                  style={{ letterSpacing: '0.16em', fontWeight: 700 }}
+                  autoFocus
+                  value={securityAnswer}
+                  onChange={(e) => setSecurityAnswer(e.target.value)}
+                  placeholder="Enter your saved answer"
                 />
               </div>
             </>
@@ -305,59 +357,69 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             </div>
           )}
 
-          <div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 5,
-              }}
-            >
-              <label className="field-label" style={{ marginBottom: 0 }}>
-                {view === 'forgot' ? 'New Password / PIN' : 'Password / PIN'}
-              </label>
-              {view === 'login' && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
+          {(view !== 'forgot' ||
+            forgotTab === 'recovery' ||
+            Boolean(loadedQuestion)) && (
+            <>
+              <div>
+                <div
                   style={{
-                    padding: '2px 4px',
-                    fontSize: 12,
-                    color: 'var(--primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 5,
                   }}
-                  onClick={() => switchView('forgot')}
                 >
-                  Forgot PIN?
-                </button>
-              )}
-            </div>
-            <input
-              type="password"
-              className="input"
-              required
-              autoComplete={
-                view === 'login' ? 'current-password' : 'new-password'
-              }
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 4 characters"
-            />
-          </div>
+                  <label className="field-label" style={{ marginBottom: 0 }}>
+                    {view === 'forgot'
+                      ? 'New Password / PIN'
+                      : 'Password / PIN'}
+                  </label>
+                  {view === 'login' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      style={{
+                        padding: '2px 4px',
+                        fontSize: 12,
+                        color: 'var(--primary)',
+                      }}
+                      onClick={() => switchView('forgot')}
+                    >
+                      Forgot PIN?
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  className="input"
+                  required
+                  autoComplete={
+                    view === 'login' ? 'current-password' : 'new-password'
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 4 characters"
+                />
+              </div>
 
-          {(view === 'setup' || view === 'forgot') && (
-            <div>
-              <label className="field-label">Confirm New Password / PIN</label>
-              <input
-                type="password"
-                className="input"
-                required
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter password / PIN"
-              />
-            </div>
+              {(view === 'setup' || view === 'forgot') && (
+                <div>
+                  <label className="field-label">
+                    Confirm New Password / PIN
+                  </label>
+                  <input
+                    type="password"
+                    className="input"
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password / PIN"
+                  />
+                </div>
+              )}
+            </>
           )}
 
           {error && (
@@ -386,9 +448,13 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
               ? 'Please wait...'
               : view === 'setup'
                 ? 'Create Account & Open Shop'
-                : view === 'forgot'
-                  ? 'Reset PIN & Sign In'
-                  : 'Unlock Shop'}
+                : view === 'forgot' &&
+                    forgotTab === 'question' &&
+                    !loadedQuestion
+                  ? 'Show My Security Question'
+                  : view === 'forgot'
+                    ? 'Reset PIN & Sign In'
+                    : 'Unlock Shop'}
           </button>
 
           {view === 'forgot' && (

@@ -9,8 +9,6 @@ import {
 } from './auth.ts';
 import type { AuthUser } from './auth.ts';
 import type { ShopStore } from './store.ts';
-import { isWhatsAppConfigured, sendWhatsAppMessage } from './whatsapp.ts';
-import type { WhatsAppSenderFn } from './whatsapp.ts';
 import {
   createDemoState,
   createEmptyState,
@@ -38,10 +36,8 @@ export function createApp(
   options: {
     serveStaticDist?: boolean;
     distDir?: string;
-    whatsappSender?: WhatsAppSenderFn;
   } = {},
 ) {
-  const whatsappSender = options.whatsappSender ?? sendWhatsAppMessage;
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
@@ -85,8 +81,6 @@ export function createApp(
         user,
         database: store.engineName,
         storageLabel: store.storageLabel,
-        whatsappConfigured:
-          Boolean(options.whatsappSender) || isWhatsAppConfigured(),
       });
     } catch (err) {
       next(err);
@@ -95,11 +89,13 @@ export function createApp(
 
   app.post('/api/auth/setup', async (req, res) => {
     try {
-      const { username, password, whatsappNumber } = req.body ?? {};
+      const { username, password, securityQuestion, securityAnswer } =
+        req.body ?? {};
       const { user, recoveryCode } = await store.registerOwner(
         String(username ?? ''),
         String(password ?? ''),
-        String(whatsappNumber ?? ''),
+        String(securityQuestion ?? ''),
+        String(securityAnswer ?? ''),
       );
       const token = await store.createSession(user.id);
       setSessionCookie(req, res, token);
@@ -173,45 +169,47 @@ export function createApp(
     }
   });
 
-  app.put('/api/auth/whatsapp', requireAuth, async (req: AuthedRequest, res) => {
+  app.put('/api/auth/security-question', requireAuth, async (req: AuthedRequest, res) => {
     try {
-      const whatsappNumber = await store.updateWhatsAppNumber(
+      const { securityQuestion, securityAnswer } = req.body ?? {};
+      const savedQuestion = await store.updateSecurityQuestion(
         req.authUser!.id,
-        String(req.body?.whatsappNumber ?? ''),
+        String(securityQuestion ?? ''),
+        String(securityAnswer ?? ''),
       );
-      res.json({ whatsappNumber });
+      res.json({ securityQuestion: savedQuestion });
     } catch (err) {
       res.status(400).json({
         error:
           err instanceof Error
             ? err.message
-            : 'Could not save WhatsApp number.',
+            : 'Could not save security question.',
       });
     }
   });
 
-  app.post('/api/auth/forgot-pin/send-otp', async (req, res) => {
+  app.post('/api/auth/forgot-pin/question', async (req, res) => {
     try {
-      const { username } = req.body ?? {};
-      const result = await store.requestWhatsAppOtp(
-        String(username ?? ''),
-        whatsappSender,
+      const securityQuestion = await store.getSecurityQuestion(
+        String(req.body?.username ?? ''),
       );
-      res.json(result);
+      res.json({ securityQuestion });
     } catch (err) {
       res.status(400).json({
         error:
-          err instanceof Error ? err.message : 'Could not send WhatsApp OTP.',
+          err instanceof Error
+            ? err.message
+            : 'Could not load security question.',
       });
     }
   });
 
-  app.post('/api/auth/forgot-pin/verify-otp', async (req, res) => {
+  app.post('/api/auth/forgot-pin/verify-question', async (req, res) => {
     try {
-      const { username, otp, newPassword } = req.body ?? {};
-      const user = await store.verifyWhatsAppOtpAndResetPin(
+      const { username, securityAnswer, newPassword } = req.body ?? {};
+      const user = await store.resetPinWithSecurityAnswer(
         String(username ?? ''),
-        String(otp ?? ''),
+        String(securityAnswer ?? ''),
         String(newPassword ?? ''),
       );
       const token = await store.createSession(user.id);
@@ -219,7 +217,10 @@ export function createApp(
       res.json({ user });
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Invalid or expired OTP.',
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Incorrect security answer or invalid PIN.',
       });
     }
   });
