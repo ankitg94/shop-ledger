@@ -544,6 +544,59 @@ body,
   text-align: right;
 }
 
+.table tbody tr:hover td {
+  background: #f8fafc;
+}
+
+/* Inventory responsive layout: clean 6-col table on desktop, card stack on mobile */
+.inv-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.inv-table th,
+.inv-table td {
+  padding: 11px 12px;
+}
+
+.inv-mobile-list {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .inv-desktop-table {
+    display: none;
+  }
+
+  .inv-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .inv-mobile-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .inv-mobile-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;
