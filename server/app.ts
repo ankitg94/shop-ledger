@@ -91,7 +91,7 @@ export function createApp(
     try {
       const { username, password, securityQuestion, securityAnswer } =
         req.body ?? {};
-      const { user, recoveryCode } = await store.registerOwner(
+      const user = await store.registerOwner(
         String(username ?? ''),
         String(password ?? ''),
         String(securityQuestion ?? ''),
@@ -99,7 +99,7 @@ export function createApp(
       );
       const token = await store.createSession(user.id);
       setSessionCookie(req, res, token);
-      res.status(201).json({ user, recoveryCode });
+      res.status(201).json({ user });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Setup failed.',
@@ -126,24 +126,6 @@ export function createApp(
     }
   });
 
-  app.post('/api/auth/forgot-password', async (req, res) => {
-    try {
-      const { username, recoveryCode, newPassword } = req.body ?? {};
-      const { user, newRecoveryCode } = await store.resetPasswordWithRecovery(
-        String(username ?? ''),
-        String(recoveryCode ?? ''),
-        String(newPassword ?? ''),
-      );
-      const token = await store.createSession(user.id);
-      setSessionCookie(req, res, token);
-      res.json({ user, newRecoveryCode });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'PIN reset failed.',
-      });
-    }
-  });
-
   app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const { currentPassword, newPassword } = req.body ?? {};
@@ -157,15 +139,6 @@ export function createApp(
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Could not change PIN.',
       });
-    }
-  });
-
-  app.post('/api/auth/recovery-code', requireAuth, async (req: AuthedRequest, res, next) => {
-    try {
-      const recoveryCode = await store.regenerateRecoveryCode(req.authUser!.id);
-      res.json({ recoveryCode });
-    } catch (err) {
-      next(err);
     }
   });
 

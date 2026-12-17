@@ -24,11 +24,8 @@ import {
   SECURITY_LOCKOUT_MS,
   SECURITY_MAX_ATTEMPTS,
   SESSION_TTL_MS,
-  generateRecoveryCode,
   hashPassword,
   hashToken,
-  matchesEnvResetCode,
-  normalizeRecoveryCode,
   normalizeSecurityAnswer,
   validateNewPin,
   validateSecurityPair,
@@ -39,7 +36,6 @@ import type { ShopStore } from './store.ts';
 
 interface MongoUserDoc extends AuthUser {
   passwordHash: string;
-  recoveryCodeHash?: string;
   securityQuestion?: string;
   securityAnswerHash?: string;
   securityAttempts?: number;
@@ -145,7 +141,7 @@ export class MongoShopStore implements ShopStore {
     password: string,
     securityQuestion = '',
     securityAnswer = '',
-  ): Promise<{ user: AuthUser; recoveryCode: string }> {
+  ): Promise<AuthUser> {
     if (await this.hasAnyOwnerAccount()) {
       throw new Error('Owner account is already set up. Please sign in.');
     }
@@ -163,26 +159,23 @@ export class MongoShopStore implements ShopStore {
       answerHash = hashPassword(validated.normalizedAnswer);
     }
 
-    const recoveryCode = generateRecoveryCode();
     const user: AuthUser = {
       id: generateId('usr'),
       username: cleanUser,
       role: 'owner',
-      hasRecoveryCode: true,
       securityQuestion: cleanQ,
     };
 
     await this.users.insertOne({
       ...user,
       passwordHash: hashPassword(password),
-      recoveryCodeHash: hashPassword(recoveryCode),
       securityQuestion: cleanQ,
       securityAnswerHash: answerHash,
       securityAttempts: 0,
       createdAt: new Date().toISOString(),
     });
 
-    return { user, recoveryCode };
+    return user;
   }
 
   async authenticateUser(
@@ -197,7 +190,6 @@ export class MongoShopStore implements ShopStore {
       id: doc.id,
       username: doc.username,
       role: doc.role,
-      hasRecoveryCode: Boolean(doc.recoveryCodeHash),
       securityQuestion: doc.securityQuestion,
     };
   }
@@ -236,7 +228,7 @@ export class MongoShopStore implements ShopStore {
     }
     if (!doc.securityQuestion) {
       throw new Error(
-        'No security question is set for this account yet. Use the Recovery Code tab (or set OWNER_RESET_CODE on Render).',
+        'No security question is set for this account yet. Sign in and add one in Settings.',
       );
     }
     return doc.securityQuestion;
@@ -251,9 +243,7 @@ export class MongoShopStore implements ShopStore {
     const cleanUser = username.trim().toLowerCase();
     const doc = await this.users.findOne({ username: cleanUser });
     if (!doc || !doc.securityQuestion || !doc.securityAnswerHash) {
-      throw new Error(
-        'No security question is set for this account. Use Recovery Code instead.',
-      );
+      throw new Error('No security question is set for this account.');
     }
 
     const now = Date.now();
@@ -262,7 +252,7 @@ export class MongoShopStore implements ShopStore {
       if (lockedUntil > now) {
         const mins = Math.ceil((lockedUntil - now) / 60000);
         throw new Error(
-          `Too many wrong answers. Try again in ${mins} minute(s) or use Recovery Code.`,
+          `Too many wrong answers. Try again in ${mins} minute(s).`,
         );
       }
     }
@@ -308,21 +298,8 @@ export class MongoShopStore implements ShopStore {
       id: doc.id,
       username: doc.username,
       role: doc.role,
-      hasRecoveryCode: Boolean(doc.recoveryCodeHash),
       securityQuestion: doc.securityQuestion,
     };
-  }
-
-  async regenerateRecoveryCode(userId: string): Promise<string> {
-    const recoveryCode = generateRecoveryCode();
-    const res = await this.users.updateOne(
-      { id: userId },
-      { $set: { recoveryCodeHash: hashPassword(recoveryCode) } },
-    );
-    if (res.matchedCount === 0) {
-      throw new Error('User not found.');
-    }
-    return recoveryCode;
   }
 
   async changePassword(
@@ -342,52 +319,6 @@ export class MongoShopStore implements ShopStore {
       { id: userId },
       { $set: { passwordHash: hashPassword(newPassword) } },
     );
-  }
-
-  async resetPasswordWithRecovery(
-    username: string,
-    recoveryOrMasterCode: string,
-    newPassword: string,
-  ): Promise<{ user: AuthUser; newRecoveryCode: string }> {
-    validateNewPin(newPassword);
-    const cleanUser = username.trim().toLowerCase();
-    const doc = await this.users.findOne({ username: cleanUser });
-    if (!doc) {
-      throw new Error('Invalid username or recovery code.');
-    }
-
-    const normalized = normalizeRecoveryCode(recoveryOrMasterCode);
-    const matchesUserRecovery =
-      Boolean(doc.recoveryCodeHash) &&
-      verifyPassword(normalized, doc.recoveryCodeHash!);
-    const matchesMaster = matchesEnvResetCode(recoveryOrMasterCode);
-
-    if (!matchesUserRecovery && !matchesMaster) {
-      throw new Error('Invalid username or recovery code.');
-    }
-
-    const newRecoveryCode = generateRecoveryCode();
-    await this.users.updateOne(
-      { id: doc.id },
-      {
-        $set: {
-          passwordHash: hashPassword(newPassword),
-          recoveryCodeHash: hashPassword(newRecoveryCode),
-        },
-      },
-    );
-    await this.sessions.deleteMany({ userId: doc.id });
-
-    return {
-      user: {
-        id: doc.id,
-        username: doc.username,
-        role: doc.role,
-        hasRecoveryCode: true,
-        securityQuestion: doc.securityQuestion,
-      },
-      newRecoveryCode,
-    };
   }
 
   async createSession(userId: string): Promise<string> {
@@ -418,7 +349,6 @@ export class MongoShopStore implements ShopStore {
       id: user.id,
       username: user.username,
       role: user.role,
-      hasRecoveryCode: Boolean(user.recoveryCodeHash),
       securityQuestion: user.securityQuestion,
     };
   }

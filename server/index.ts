@@ -1,9 +1,6 @@
 import 'dotenv/config';
-import { DEFAULT_DB_PATH } from './db.ts';
 import { createApp } from './app.ts';
 import { MongoShopStore } from './mongoStore.ts';
-import { SqliteShopStore } from './sqliteStore.ts';
-import type { ShopStore } from './store.ts';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const IS_DEV = process.env.NODE_ENV === 'development';
@@ -14,15 +11,13 @@ const rawDbName = process.env.MONGODB_DB_NAME?.trim() || 'shopledger';
 const MONGODB_DB_NAME = rawDbName.replace(/[\s/\\."$*<>:|?]+/g, '_');
 
 async function main() {
-  let store: ShopStore;
-
-  if (MONGODB_URI) {
-    store = await MongoShopStore.connect(MONGODB_URI, MONGODB_DB_NAME);
-  } else {
-    const dbPath = process.env.SHOP_DB_PATH ?? DEFAULT_DB_PATH;
-    store = new SqliteShopStore(dbPath);
+  if (!MONGODB_URI) {
+    throw new Error(
+      'MONGODB_URI is required. Add your MongoDB Atlas connection string to .env or Render Environment Variables.',
+    );
   }
 
+  const store = await MongoShopStore.connect(MONGODB_URI, MONGODB_DB_NAME);
   const app = createApp(store, { serveStaticDist: SERVE_STATIC_DIST });
 
   app.listen(PORT, HOST, () => {

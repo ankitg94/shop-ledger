@@ -107,7 +107,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setConnectionError(
         err instanceof Error
           ? err.message
-          : 'Could not reach the ShopLedger SQLite server.',
+          : 'Could not reach the ShopLedger server.',
       );
       setAuthStatus('error');
     }

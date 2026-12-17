@@ -46,7 +46,7 @@ const ROUTE_META: Record<
   },
   settings: {
     title: 'Settings & Backups',
-    subtitle: 'Shop details, currency/tax config, and SQLite database backups',
+    subtitle: 'Shop details, currency/tax config, and database backups',
     label: 'Settings',
   },
 };
@@ -81,7 +81,7 @@ function ShopAppShell() {
           fontSize: 14,
         }}
       >
-        Connecting to SQLite shop database...
+        Connecting to MongoDB shop database...
       </div>
     );
   }
