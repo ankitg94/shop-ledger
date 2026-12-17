@@ -13,6 +13,7 @@ export interface AuthUser {
   id: string;
   username: string;
   role: string;
+  hasRecoveryCode?: boolean;
 }
 
 export class ApiError extends Error {
@@ -53,7 +54,7 @@ export const api = {
     }>('/api/auth/status'),
 
   setupOwner: (username: string, password: string) =>
-    request<{ user: AuthUser }>('/api/auth/setup', {
+    request<{ user: AuthUser; recoveryCode: string }>('/api/auth/setup', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
@@ -62,6 +63,30 @@ export const api = {
     request<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
+    }),
+
+  forgotPassword: (
+    username: string,
+    recoveryCode: string,
+    newPassword: string,
+  ) =>
+    request<{ user: AuthUser; newRecoveryCode: string }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ username, recoveryCode, newPassword }),
+      },
+    ),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  regenerateRecoveryCode: () =>
+    request<{ recoveryCode: string }>('/api/auth/recovery-code', {
+      method: 'POST',
     }),
 
   logout: () =>

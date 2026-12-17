@@ -12,11 +12,14 @@ import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import type { AuthUser } from './auth.ts';
 import {
   authenticateUser,
+  changeUserPassword,
   createSession,
   deleteSession,
   getSessionUser,
   hasAnyOwnerAccount,
+  regenerateRecoveryCode,
   registerOwner,
+  resetPasswordWithRecovery,
 } from './auth.ts';
 import {
   adjustProductStockInDb,
@@ -48,7 +51,10 @@ export class SqliteShopStore implements ShopStore {
     return hasAnyOwnerAccount(this.db);
   }
 
-  async registerOwner(username: string, password: string): Promise<AuthUser> {
+  async registerOwner(
+    username: string,
+    password: string,
+  ): Promise<{ user: AuthUser; recoveryCode: string }> {
     return registerOwner(this.db, username, password);
   }
 
@@ -57,6 +63,31 @@ export class SqliteShopStore implements ShopStore {
     password: string,
   ): Promise<AuthUser | null> {
     return authenticateUser(this.db, username, password);
+  }
+
+  async regenerateRecoveryCode(userId: string): Promise<string> {
+    return regenerateRecoveryCode(this.db, userId);
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    changeUserPassword(this.db, userId, currentPassword, newPassword);
+  }
+
+  async resetPasswordWithRecovery(
+    username: string,
+    recoveryOrMasterCode: string,
+    newPassword: string,
+  ): Promise<{ user: AuthUser; newRecoveryCode: string }> {
+    return resetPasswordWithRecovery(
+      this.db,
+      username,
+      recoveryOrMasterCode,
+      newPassword,
+    );
   }
 
   async createSession(userId: string): Promise<string> {

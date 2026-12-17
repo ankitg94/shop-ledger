@@ -1,28 +1,40 @@
 import { useState } from 'react';
-import { Lock, ShieldCheck, Store } from 'lucide-react';
+import { ArrowLeft, KeyRound, Lock, ShieldCheck, Store } from 'lucide-react';
 import { useShop } from '../store/ShopContext';
 
 export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
-  const { setupOwner, login, storageLabel } = useShop();
+  const { setupOwner, login, resetPinWithRecovery, storageLabel } = useShop();
+  const [view, setView] = useState<'setup' | 'login' | 'forgot'>(mode);
   const [username, setUsername] = useState(mode === 'setup' ? 'owner' : '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const switchView = (next: 'login' | 'forgot') => {
+    setError(null);
+    setPassword('');
+    setConfirmPassword('');
+    setRecoveryCode('');
+    setView(next);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (mode === 'setup' && password !== confirmPassword) {
-      setError('Passwords do not match.');
+    if ((view === 'setup' || view === 'forgot') && password !== confirmPassword) {
+      setError('PIN / Passwords do not match.');
       return;
     }
 
     setSubmitting(true);
     try {
-      if (mode === 'setup') {
+      if (view === 'setup') {
         await setupOwner(username, password);
+      } else if (view === 'forgot') {
+        await resetPinWithRecovery(username, recoveryCode, password);
       } else {
         await login(username, password);
       }
@@ -47,7 +59,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     >
       <form
         className="card"
-        style={{ width: '100%', maxWidth: 420, padding: 26 }}
+        style={{ width: '100%', maxWidth: 430, padding: 26 }}
         onSubmit={handleSubmit}
       >
         <div
@@ -59,13 +71,15 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
           }}
         >
           <div className="brand-icon" style={{ width: 42, height: 42 }}>
-            <Store size={22} />
+            {view === 'forgot' ? <KeyRound size={21} /> : <Store size={22} />}
           </div>
           <div>
             <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>
-              {mode === 'setup'
+              {view === 'setup'
                 ? 'Create Shop Owner Account'
-                : 'ShopLedger Sign In'}
+                : view === 'forgot'
+                  ? 'Reset Forgotten PIN'
+                  : 'ShopLedger Sign In'}
             </h1>
             <p
               style={{
@@ -74,9 +88,11 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
                 color: 'var(--text-muted)',
               }}
             >
-              {mode === 'setup'
+              {view === 'setup'
                 ? 'Secure your shop database before opening'
-                : 'Sign in to access billing, debt ledger & inventory'}
+                : view === 'forgot'
+                  ? 'Enter your saved Recovery Code (or OWNER_RESET_CODE)'
+                  : 'Sign in to access billing, debt ledger & inventory'}
             </p>
           </div>
         </div>
@@ -116,14 +132,57 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             />
           </div>
 
+          {view === 'forgot' && (
+            <div>
+              <label className="field-label">Recovery Code</label>
+              <input
+                className="input"
+                required
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="e.g. SL-XXXX-XXXX-XXXX"
+                style={{
+                  fontFamily:
+                    'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  letterSpacing: '0.04em',
+                }}
+              />
+            </div>
+          )}
+
           <div>
-            <label className="field-label">Password / PIN</label>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 5,
+              }}
+            >
+              <label className="field-label" style={{ marginBottom: 0 }}>
+                {view === 'forgot' ? 'New Password / PIN' : 'Password / PIN'}
+              </label>
+              {view === 'login' && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{
+                    padding: '2px 4px',
+                    fontSize: 12,
+                    color: 'var(--primary)',
+                  }}
+                  onClick={() => switchView('forgot')}
+                >
+                  Forgot PIN?
+                </button>
+              )}
+            </div>
             <input
               type="password"
               className="input"
               required
               autoComplete={
-                mode === 'setup' ? 'new-password' : 'current-password'
+                view === 'login' ? 'current-password' : 'new-password'
               }
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -131,9 +190,13 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             />
           </div>
 
-          {mode === 'setup' && (
+          {(view === 'setup' || view === 'forgot') && (
             <div>
-              <label className="field-label">Confirm Password / PIN</label>
+              <label className="field-label">
+                {view === 'forgot'
+                  ? 'Confirm New Password / PIN'
+                  : 'Confirm Password / PIN'}
+              </label>
               <input
                 type="password"
                 className="input"
@@ -141,7 +204,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter password"
+                placeholder="Re-enter password / PIN"
               />
             </div>
           )}
@@ -167,13 +230,27 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             style={{ width: '100%', padding: '10px 14px', marginTop: 4 }}
             disabled={submitting}
           >
-            <Lock size={15} />
+            {view === 'forgot' ? <KeyRound size={15} /> : <Lock size={15} />}
             {submitting
               ? 'Please wait...'
-              : mode === 'setup'
+              : view === 'setup'
                 ? 'Create Account & Open Shop'
-                : 'Unlock Shop'}
+                : view === 'forgot'
+                  ? 'Reset PIN & Sign In'
+                  : 'Unlock Shop'}
           </button>
+
+          {view === 'forgot' && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ width: '100%' }}
+              onClick={() => switchView('login')}
+            >
+              <ArrowLeft size={14} />
+              Back to Sign In
+            </button>
+          )}
         </div>
       </form>
     </div>

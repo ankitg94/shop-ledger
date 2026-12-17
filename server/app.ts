@@ -87,13 +87,13 @@ export function createApp(
   app.post('/api/auth/setup', async (req, res) => {
     try {
       const { username, password } = req.body ?? {};
-      const user = await store.registerOwner(
+      const { user, recoveryCode } = await store.registerOwner(
         String(username ?? ''),
         String(password ?? ''),
       );
       const token = await store.createSession(user.id);
       setSessionCookie(req, res, token);
-      res.status(201).json({ user });
+      res.status(201).json({ user, recoveryCode });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Setup failed.',
@@ -115,6 +115,49 @@ export function createApp(
       const token = await store.createSession(user.id);
       setSessionCookie(req, res, token);
       res.json({ user });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    try {
+      const { username, recoveryCode, newPassword } = req.body ?? {};
+      const { user, newRecoveryCode } = await store.resetPasswordWithRecovery(
+        String(username ?? ''),
+        String(recoveryCode ?? ''),
+        String(newPassword ?? ''),
+      );
+      const token = await store.createSession(user.id);
+      setSessionCookie(req, res, token);
+      res.json({ user, newRecoveryCode });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'PIN reset failed.',
+      });
+    }
+  });
+
+  app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { currentPassword, newPassword } = req.body ?? {};
+      await store.changePassword(
+        req.authUser!.id,
+        String(currentPassword ?? ''),
+        String(newPassword ?? ''),
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not change PIN.',
+      });
+    }
+  });
+
+  app.post('/api/auth/recovery-code', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const recoveryCode = await store.regenerateRecoveryCode(req.authUser!.id);
+      res.json({ recoveryCode });
     } catch (err) {
       next(err);
     }

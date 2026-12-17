@@ -22,8 +22,12 @@ import {
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
 import {
   SESSION_TTL_MS,
+  generateRecoveryCode,
   hashPassword,
   hashToken,
+  matchesEnvResetCode,
+  normalizeRecoveryCode,
+  validateNewPin,
   verifyPassword,
 } from './auth.ts';
 import type { AuthUser } from './auth.ts';
@@ -31,6 +35,7 @@ import type { ShopStore } from './store.ts';
 
 interface MongoUserDoc extends AuthUser {
   passwordHash: string;
+  recoveryCodeHash?: string;
   createdAt: string;
 }
 
@@ -127,7 +132,10 @@ export class MongoShopStore implements ShopStore {
     return Boolean(doc);
   }
 
-  async registerOwner(username: string, password: string): Promise<AuthUser> {
+  async registerOwner(
+    username: string,
+    password: string,
+  ): Promise<{ user: AuthUser; recoveryCode: string }> {
     if (await this.hasAnyOwnerAccount()) {
       throw new Error('Owner account is already set up. Please sign in.');
     }
@@ -135,23 +143,24 @@ export class MongoShopStore implements ShopStore {
     if (cleanUser.length < 3) {
       throw new Error('Username must be at least 3 characters.');
     }
-    if (password.length < 4) {
-      throw new Error('Password / PIN must be at least 4 characters.');
-    }
+    validateNewPin(password);
 
+    const recoveryCode = generateRecoveryCode();
     const user: AuthUser = {
       id: generateId('usr'),
       username: cleanUser,
       role: 'owner',
+      hasRecoveryCode: true,
     };
 
     await this.users.insertOne({
       ...user,
       passwordHash: hashPassword(password),
+      recoveryCodeHash: hashPassword(recoveryCode),
       createdAt: new Date().toISOString(),
     });
 
-    return user;
+    return { user, recoveryCode };
   }
 
   async authenticateUser(
@@ -162,7 +171,88 @@ export class MongoShopStore implements ShopStore {
     const doc = await this.users.findOne({ username: cleanUser });
     if (!doc) return null;
     if (!verifyPassword(password, doc.passwordHash)) return null;
-    return { id: doc.id, username: doc.username, role: doc.role };
+    return {
+      id: doc.id,
+      username: doc.username,
+      role: doc.role,
+      hasRecoveryCode: Boolean(doc.recoveryCodeHash),
+    };
+  }
+
+  async regenerateRecoveryCode(userId: string): Promise<string> {
+    const recoveryCode = generateRecoveryCode();
+    const res = await this.users.updateOne(
+      { id: userId },
+      { $set: { recoveryCodeHash: hashPassword(recoveryCode) } },
+    );
+    if (res.matchedCount === 0) {
+      throw new Error('User not found.');
+    }
+    return recoveryCode;
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    validateNewPin(newPassword);
+    const doc = await this.users.findOne({ id: userId });
+    if (!doc) {
+      throw new Error('User not found.');
+    }
+    if (!verifyPassword(currentPassword, doc.passwordHash)) {
+      throw new Error('Current PIN / password is incorrect.');
+    }
+    await this.users.updateOne(
+      { id: userId },
+      { $set: { passwordHash: hashPassword(newPassword) } },
+    );
+  }
+
+  async resetPasswordWithRecovery(
+    username: string,
+    recoveryOrMasterCode: string,
+    newPassword: string,
+  ): Promise<{ user: AuthUser; newRecoveryCode: string }> {
+    validateNewPin(newPassword);
+    const cleanUser = username.trim().toLowerCase();
+    const doc = await this.users.findOne({ username: cleanUser });
+    if (!doc) {
+      throw new Error('Invalid username or recovery code.');
+    }
+
+    const normalized = normalizeRecoveryCode(recoveryOrMasterCode);
+    const matchesUserRecovery =
+      Boolean(doc.recoveryCodeHash) &&
+      verifyPassword(normalized, doc.recoveryCodeHash!);
+    const matchesMaster = matchesEnvResetCode(recoveryOrMasterCode);
+
+    if (!matchesUserRecovery && !matchesMaster) {
+      throw new Error('Invalid username or recovery code.');
+    }
+
+    const newRecoveryCode = generateRecoveryCode();
+    await this.users.updateOne(
+      { id: doc.id },
+      {
+        $set: {
+          passwordHash: hashPassword(newPassword),
+          recoveryCodeHash: hashPassword(newRecoveryCode),
+        },
+      },
+    );
+    await this.sessions.deleteMany({ userId: doc.id });
+
+    return {
+      user: {
+        id: doc.id,
+        username: doc.username,
+        role: doc.role,
+        hasRecoveryCode: true,
+      },
+      newRecoveryCode,
+    };
   }
 
   async createSession(userId: string): Promise<string> {
@@ -189,7 +279,12 @@ export class MongoShopStore implements ShopStore {
     }
     const user = await this.users.findOne({ id: sess.userId });
     if (!user) return null;
-    return { id: user.id, username: user.username, role: user.role };
+    return {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      hasRecoveryCode: Boolean(user.recoveryCodeHash),
+    };
   }
 
   async deleteSession(rawToken: string | undefined): Promise<void> {
