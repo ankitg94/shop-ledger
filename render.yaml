@@ -3,11 +3,11 @@ services:
     name: shopledger
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: 25.8.1
+        value: "25"
       - key: NODE_ENV
         value: production
       - key: MONGODB_URI

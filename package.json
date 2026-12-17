@@ -11,7 +11,7 @@
     "server:dev": "node --watch server/index.ts",
     "start": "node server/index.ts",
     "build": "tsc -b && vite build",
-    "deploy:build": "npm install && npm run build",
+    "deploy:build": "npm install --include=dev && npm run build",
     "preview": "vite preview",
     "test": "vitest run"
   },
