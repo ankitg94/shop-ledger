@@ -25,8 +25,6 @@ interface ShopContextValue {
   authStatus: AuthStatus;
   authUser: AuthUser | null;
   storageLabel: string;
-  pendingRecoveryCode: string | null;
-  dismissRecoveryCode: () => void;
   connectionError: string | null;
   retryConnection: () => Promise<void>;
   setupOwner: (
@@ -46,16 +44,10 @@ interface ShopContextValue {
     securityQuestion: string,
     securityAnswer: string,
   ) => Promise<void>;
-  resetPinWithRecovery: (
-    username: string,
-    recoveryCode: string,
-    newPassword: string,
-  ) => Promise<void>;
   changePassword: (
     currentPassword: string,
     newPassword: string,
   ) => Promise<void>;
-  regenerateRecoveryCode: () => Promise<string>;
   logout: () => Promise<void>;
   createBill: (input: CheckoutInput) => Promise<Invoice>;
   addOrUpdateProduct: (
@@ -87,9 +79,6 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [storageLabel, setStorageLabel] = useState<string>('Database');
-  const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(
-    null,
-  );
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   const bootstrap = useCallback(async () => {
@@ -142,14 +131,13 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     securityQuestion = '',
     securityAnswer = '',
   ) => {
-    const { user, recoveryCode } = await api.setupOwner(
+    const { user } = await api.setupOwner(
       username,
       password,
       securityQuestion,
       securityAnswer,
     );
     setAuthUser(user);
-    setPendingRecoveryCode(recoveryCode);
     const { state: serverState } = await api.getState();
     setState(serverState);
     setAuthStatus('authenticated');
@@ -201,23 +189,6 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const resetPinWithRecovery = async (
-    username: string,
-    recoveryCode: string,
-    newPassword: string,
-  ) => {
-    const { user, newRecoveryCode } = await api.forgotPassword(
-      username,
-      recoveryCode,
-      newPassword,
-    );
-    setAuthUser(user);
-    setPendingRecoveryCode(newRecoveryCode);
-    const { state: serverState } = await api.getState();
-    setState(serverState);
-    setAuthStatus('authenticated');
-  };
-
   const changePassword = async (
     currentPassword: string,
     newPassword: string,
@@ -229,22 +200,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const regenerateRecoveryCode = async (): Promise<string> => {
-    try {
-      const { recoveryCode } = await api.regenerateRecoveryCode();
-      setAuthUser((prev) =>
-        prev ? { ...prev, hasRecoveryCode: true } : prev,
-      );
-      return recoveryCode;
-    } catch (err) {
-      return handleApiError(err);
-    }
-  };
-
   const logout = async () => {
     await api.logout();
     setAuthUser(null);
-    setPendingRecoveryCode(null);
     setState(createEmptyState());
     setAuthStatus('login');
   };
@@ -368,8 +326,6 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         authStatus,
         authUser,
         storageLabel,
-        pendingRecoveryCode,
-        dismissRecoveryCode: () => setPendingRecoveryCode(null),
         connectionError,
         retryConnection: bootstrap,
         setupOwner,
@@ -377,9 +333,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         fetchSecurityQuestion,
         resetPinWithSecurityQuestion,
         updateSecurityQuestion,
-        resetPinWithRecovery,
         changePassword,
-        regenerateRecoveryCode,
         logout,
         createBill,
         addOrUpdateProduct,

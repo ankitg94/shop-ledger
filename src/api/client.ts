@@ -21,7 +21,6 @@ export interface AuthUser {
   id: string;
   username: string;
   role: string;
-  hasRecoveryCode?: boolean;
   securityQuestion?: string;
 }
 
@@ -68,7 +67,7 @@ export const api = {
     securityQuestion = '',
     securityAnswer = '',
   ) =>
-    request<{ user: AuthUser; recoveryCode: string }>('/api/auth/setup', {
+    request<{ user: AuthUser }>('/api/auth/setup', {
       method: 'POST',
       body: JSON.stringify({
         username,
@@ -109,28 +108,10 @@ export const api = {
       body: JSON.stringify({ securityQuestion, securityAnswer }),
     }),
 
-  forgotPassword: (
-    username: string,
-    recoveryCode: string,
-    newPassword: string,
-  ) =>
-    request<{ user: AuthUser; newRecoveryCode: string }>(
-      '/api/auth/forgot-password',
-      {
-        method: 'POST',
-        body: JSON.stringify({ username, recoveryCode, newPassword }),
-      },
-    ),
-
   changePassword: (currentPassword: string, newPassword: string) =>
     request<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
-    }),
-
-  regenerateRecoveryCode: () =>
-    request<{ recoveryCode: string }>('/api/auth/recovery-code', {
-      method: 'POST',
     }),
 
   logout: () =>

@@ -16,14 +16,10 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     login,
     fetchSecurityQuestion,
     resetPinWithSecurityQuestion,
-    resetPinWithRecovery,
     storageLabel,
   } = useShop();
 
   const [view, setView] = useState<'setup' | 'login' | 'forgot'>(mode);
-  const [forgotTab, setForgotTab] = useState<'question' | 'recovery'>(
-    'question',
-  );
 
   const [username, setUsername] = useState(mode === 'setup' ? 'owner' : '');
   const [password, setPassword] = useState('');
@@ -39,7 +35,6 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
   // Forgot PIN fields
   const [loadedQuestion, setLoadedQuestion] = useState<string | null>(null);
   const [loadingQuestion, setLoadingQuestion] = useState(false);
-  const [recoveryCode, setRecoveryCode] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +43,6 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     setError(null);
     setPassword('');
     setConfirmPassword('');
-    setRecoveryCode('');
     setSecurityAnswer('');
     setLoadedQuestion(null);
     setView(next);
@@ -97,17 +91,13 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             : selectedQuestion;
         await setupOwner(username, password, finalQuestion, securityAnswer);
       } else if (view === 'forgot') {
-        if (forgotTab === 'question') {
-          if (!loadedQuestion) {
-            const q = await fetchSecurityQuestion(username);
-            setLoadedQuestion(q);
-            setSubmitting(false);
-            return;
-          }
-          await resetPinWithSecurityQuestion(username, securityAnswer, password);
-        } else {
-          await resetPinWithRecovery(username, recoveryCode, password);
+        if (!loadedQuestion) {
+          const q = await fetchSecurityQuestion(username);
+          setLoadedQuestion(q);
+          setSubmitting(false);
+          return;
         }
+        await resetPinWithSecurityQuestion(username, securityAnswer, password);
       } else {
         await login(username, password);
       }
@@ -166,7 +156,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
               {view === 'setup'
                 ? 'Secure your shop database before opening'
                 : view === 'forgot'
-                  ? 'Answer your security question (like DOB) or use Recovery Code'
+                  ? 'Answer your security question (like DOB or favourite)'
                   : 'Sign in to access billing, debt ledger & inventory'}
             </p>
           </div>
@@ -193,44 +183,6 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
           </span>
         </div>
 
-        {view === 'forgot' && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 8,
-              marginBottom: 14,
-            }}
-          >
-            <button
-              type="button"
-              className={`btn btn-sm ${
-                forgotTab === 'question' ? 'btn-primary' : ''
-              }`}
-              onClick={() => {
-                setForgotTab('question');
-                setError(null);
-              }}
-            >
-              <HelpCircle size={14} />
-              Security Question
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${
-                forgotTab === 'recovery' ? 'btn-primary' : ''
-              }`}
-              onClick={() => {
-                setForgotTab('recovery');
-                setError(null);
-              }}
-            >
-              <KeyRound size={14} />
-              Recovery Code
-            </button>
-          </div>
-        )}
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label className="field-label">Username</label>
@@ -247,7 +199,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
                 }}
                 placeholder="e.g. owner"
               />
-              {view === 'forgot' && forgotTab === 'question' && (
+              {view === 'forgot' && (
                 <button
                   type="button"
                   className="btn"
@@ -306,7 +258,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             </>
           )}
 
-          {view === 'forgot' && forgotTab === 'question' && loadedQuestion && (
+          {view === 'forgot' && loadedQuestion && (
             <>
               <div
                 style={{
@@ -339,27 +291,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             </>
           )}
 
-          {view === 'forgot' && forgotTab === 'recovery' && (
-            <div>
-              <label className="field-label">Recovery Code</label>
-              <input
-                className="input"
-                required
-                value={recoveryCode}
-                onChange={(e) => setRecoveryCode(e.target.value)}
-                placeholder="e.g. SL-XXXX-XXXX-XXXX"
-                style={{
-                  fontFamily:
-                    'ui-monospace, SFMono-Regular, Menlo, monospace',
-                  letterSpacing: '0.04em',
-                }}
-              />
-            </div>
-          )}
-
-          {(view !== 'forgot' ||
-            forgotTab === 'recovery' ||
-            Boolean(loadedQuestion)) && (
+          {(view !== 'forgot' || Boolean(loadedQuestion)) && (
             <>
               <div>
                 <div
@@ -448,9 +380,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
               ? 'Please wait...'
               : view === 'setup'
                 ? 'Create Account & Open Shop'
-                : view === 'forgot' &&
-                    forgotTab === 'question' &&
-                    !loadedQuestion
+                : view === 'forgot' && !loadedQuestion
                   ? 'Show My Security Question'
                   : view === 'forgot'
                     ? 'Reset PIN & Sign In'

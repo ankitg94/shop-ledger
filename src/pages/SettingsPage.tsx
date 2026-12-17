@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react';
 import {
   Check,
-  Copy,
   Database,
   Download,
   HelpCircle,
-  KeyRound,
   Lock,
   RotateCcw,
   Save,
@@ -25,7 +23,6 @@ export function SettingsPage() {
     resetToEmpty,
     loadDemoData,
     changePassword,
-    regenerateRecoveryCode,
     updateSecurityQuestion,
   } = useShop();
 
@@ -65,8 +62,6 @@ export function SettingsPage() {
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
-  const [newRecoveryCode, setNewRecoveryCode] = useState<string | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,23 +80,6 @@ export function SettingsPage() {
       setPinMsg({
         type: 'err',
         text: err instanceof Error ? err.message : 'Could not update PIN.',
-      });
-    }
-  };
-
-  const handleGenerateRecoveryCode = async () => {
-    setPinMsg(null);
-    try {
-      const code = await regenerateRecoveryCode();
-      setNewRecoveryCode(code);
-      setCopiedCode(false);
-    } catch (err) {
-      setPinMsg({
-        type: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Could not generate recovery code.',
       });
     }
   };
@@ -128,17 +106,6 @@ export function SettingsPage() {
             ? err.message
             : 'Could not save security question.',
       });
-    }
-  };
-
-  const handleCopyRecovery = async () => {
-    if (!newRecoveryCode) return;
-    try {
-      await navigator.clipboard.writeText(newRecoveryCode);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // Ignore clipboard error
     }
   };
 
@@ -457,7 +424,7 @@ export function SettingsPage() {
       <div className="card" style={{ gridColumn: '1 / -1' }}>
         <div className="card-header">
           <h3 className="card-title">
-            <KeyRound
+            <HelpCircle
               size={15}
               style={{ verticalAlign: '-2px', marginRight: 6 }}
             />
@@ -537,8 +504,6 @@ export function SettingsPage() {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
-                paddingBottom: 12,
-                borderBottom: '1px solid var(--border)',
               }}
             >
               <strong style={{ fontSize: 13.5 }}>
@@ -609,71 +574,6 @@ export function SettingsPage() {
                 </div>
               )}
             </form>
-
-            <strong style={{ fontSize: 13.5 }}>
-              Forgot PIN Recovery Code
-            </strong>
-            <p
-              style={{
-                margin: 0,
-                fontSize: 13,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              Use your Recovery Code on the login screen if you ever forget your
-              PIN. Status:{' '}
-              <strong>
-                {authUser?.hasRecoveryCode ? 'Active' : 'Not yet generated'}
-              </strong>
-              . Generating a new code replaces any previous code.
-            </p>
-            <div>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void handleGenerateRecoveryCode()}
-              >
-                <KeyRound size={14} />
-                {authUser?.hasRecoveryCode
-                  ? 'Generate New Recovery Code'
-                  : 'Create Recovery Code'}
-              </button>
-            </div>
-
-            {newRecoveryCode && (
-              <div
-                style={{
-                  background: '#0f172a',
-                  color: '#f8fafc',
-                  borderRadius: 8,
-                  padding: '11px 13px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
-                <code
-                  style={{
-                    fontSize: 15.5,
-                    fontWeight: 700,
-                    letterSpacing: '0.07em',
-                    fontFamily:
-                      'ui-monospace, SFMono-Regular, Menlo, monospace',
-                  }}
-                >
-                  {newRecoveryCode}
-                </code>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => void handleCopyRecovery()}
-                >
-                  {copiedCode ? <Check size={13} /> : <Copy size={13} />}
-                  {copiedCode ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>

@@ -19,7 +19,6 @@ import { DebtLedgerPage } from './pages/DebtLedgerPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuthPage } from './pages/AuthPage';
-import { RecoveryCodeModal } from './components/RecoveryCodeModal';
 
 const ROUTE_META: Record<
   AppRoute,
@@ -58,8 +57,6 @@ function ShopAppShell() {
     authStatus,
     authUser,
     storageLabel,
-    pendingRecoveryCode,
-    dismissRecoveryCode,
     connectionError,
     retryConnection,
     logout,
@@ -280,13 +277,6 @@ function ShopAppShell() {
           {route === 'settings' && <SettingsPage />}
         </main>
       </div>
-
-      {pendingRecoveryCode && (
-        <RecoveryCodeModal
-          recoveryCode={pendingRecoveryCode}
-          onConfirmSaved={dismissRecoveryCode}
-        />
-      )}
     </div>
   );
 }
