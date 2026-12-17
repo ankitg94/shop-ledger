@@ -26,7 +26,9 @@ interface CartRow {
   unit: string;
   packUnit?: string;
   unitsPerPack?: number;
-  basePrice: number;
+  retailPrice: number;
+  wholesalePrice?: number;
+  priceTier: 'retail' | 'wholesale';
   sellByPack: boolean;
   qty: number;
   unitPrice: number;
@@ -132,7 +134,9 @@ export function BillingPage() {
           unit: product.unit,
           packUnit: product.packUnit,
           unitsPerPack: product.unitsPerPack,
-          basePrice: product.sellingPrice,
+          retailPrice: product.sellingPrice,
+          wholesalePrice: product.wholesalePrice,
+          priceTier: 'retail',
           sellByPack: false,
           qty: 1,
           unitPrice: product.sellingPrice,
@@ -181,10 +185,38 @@ export function BillingPage() {
           sellByPack && r.unitsPerPack && r.unitsPerPack > 1
             ? r.unitsPerPack
             : 1;
+        const tierBase =
+          r.priceTier === 'wholesale' && r.wholesalePrice !== undefined
+            ? r.wholesalePrice
+            : r.retailPrice;
         return {
           ...r,
           sellByPack,
-          unitPrice: roundMoney(r.basePrice * mult),
+          unitPrice: roundMoney(tierBase * mult),
+        };
+      }),
+    );
+  };
+
+  const toggleCartPriceTier = (
+    productId: string,
+    priceTier: 'retail' | 'wholesale',
+  ) => {
+    setCart((prev) =>
+      prev.map((r) => {
+        if (r.productId !== productId) return r;
+        const mult =
+          r.sellByPack && r.unitsPerPack && r.unitsPerPack > 1
+            ? r.unitsPerPack
+            : 1;
+        const tierBase =
+          priceTier === 'wholesale' && r.wholesalePrice !== undefined
+            ? r.wholesalePrice
+            : r.retailPrice;
+        return {
+          ...r,
+          priceTier,
+          unitPrice: roundMoney(tierBase * mult),
         };
       }),
     );
@@ -199,6 +231,7 @@ export function BillingPage() {
           qty: c.qty,
           unitPrice: c.unitPrice,
           sellByPack: c.sellByPack,
+          priceTier: c.priceTier,
         })),
         customerId: customerId || undefined,
         discount: parsedDiscount,
@@ -488,36 +521,84 @@ export function BillingPage() {
                         </button>
                       </div>
 
-                      {row.packUnit &&
+                      {((row.packUnit &&
                         row.unitsPerPack &&
-                        row.unitsPerPack > 1 && (
-                          <div style={{ display: 'flex', gap: 5 }}>
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${
-                                !row.sellByPack ? 'btn-primary' : ''
-                              }`}
-                              style={{ padding: '2px 8px', fontSize: 11.5 }}
-                              onClick={() =>
-                                toggleCartSellByPack(row.productId, false)
-                              }
-                            >
-                              {row.unit}
-                            </button>
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${
-                                row.sellByPack ? 'btn-primary' : ''
-                              }`}
-                              style={{ padding: '2px 8px', fontSize: 11.5 }}
-                              onClick={() =>
-                                toggleCartSellByPack(row.productId, true)
-                              }
-                            >
-                              {row.packUnit} (×{row.unitsPerPack})
-                            </button>
-                          </div>
-                        )}
+                        row.unitsPerPack > 1) ||
+                        row.wholesalePrice !== undefined) && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 5,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          {row.packUnit &&
+                            row.unitsPerPack &&
+                            row.unitsPerPack > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${
+                                    !row.sellByPack ? 'btn-primary' : ''
+                                  }`}
+                                  style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                  onClick={() =>
+                                    toggleCartSellByPack(row.productId, false)
+                                  }
+                                >
+                                  {row.unit}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${
+                                    row.sellByPack ? 'btn-primary' : ''
+                                  }`}
+                                  style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                  onClick={() =>
+                                    toggleCartSellByPack(row.productId, true)
+                                  }
+                                >
+                                  {row.packUnit} (×{row.unitsPerPack})
+                                </button>
+                              </>
+                            )}
+                          {row.wholesalePrice !== undefined && (
+                            <>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  row.priceTier === 'retail'
+                                    ? 'btn-primary'
+                                    : ''
+                                }`}
+                                style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                onClick={() =>
+                                  toggleCartPriceTier(row.productId, 'retail')
+                                }
+                              >
+                                Retail
+                              </button>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  row.priceTier === 'wholesale'
+                                    ? 'btn-primary'
+                                    : ''
+                                }`}
+                                style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                onClick={() =>
+                                  toggleCartPriceTier(
+                                    row.productId,
+                                    'wholesale',
+                                  )
+                                }
+                              >
+                                Wholesale
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
 
                       <div
                         style={{

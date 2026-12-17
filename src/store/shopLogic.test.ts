@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateCheckoutTotals,
   computeInvoiceProfit,
+  computeProfitMargin,
   createDemoState,
   createEmptyState,
   createInvoiceAndUpdateState,
@@ -159,5 +160,59 @@ describe('shopLogic', () => {
     // Cost for 2 boxes = 2 * (20 * 8) = 320, profit = 80
     expect(computeInvoiceProfit(invoice)).toBe(80);
     expect(next.products[0].stock).toBe(5);
+  });
+
+  it('calculates profit or loss percentage and supports wholesale tier billing', () => {
+    expect(computeProfitMargin(100, 125)).toEqual({
+      amount: 25,
+      percent: 25,
+      status: 'profit',
+    });
+    expect(computeProfitMargin(100, 85)).toEqual({
+      amount: -15,
+      percent: -15,
+      status: 'loss',
+    });
+    expect(computeProfitMargin(0, 50)).toEqual({
+      amount: 50,
+      percent: null,
+      status: 'profit',
+    });
+
+    const initial = createEmptyState();
+    const sugar = sanitizeProductInput({
+      name: 'Sugar',
+      sku: 'SGR-1',
+      category: 'Groceries',
+      unit: 'kg',
+      packUnit: 'bori',
+      unitsPerPack: 20,
+      costPrice: 40,
+      sellingPrice: 48,
+      wholesalePrice: 44,
+      stock: 40,
+      lowStockThreshold: 10,
+    });
+    initial.products.push(sugar);
+
+    const { invoice } = createInvoiceAndUpdateState(initial, {
+      items: [
+        {
+          productId: sugar.id,
+          qty: 1,
+          sellByPack: true,
+          priceTier: 'wholesale',
+        },
+      ],
+      discount: 0,
+      taxPercent: 0,
+      amountPaid: 880,
+      paymentMode: 'Cash',
+    });
+
+    expect(invoice.items[0].unit).toBe('bori');
+    expect(invoice.items[0].unitPrice).toBe(880); // 44 * 20
+    expect(invoice.items[0].stockQty).toBe(20);
+    expect(computeInvoiceProfit(invoice)).toBe(80); // 880 - 40*20
   });
 });

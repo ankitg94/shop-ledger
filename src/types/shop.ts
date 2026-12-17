@@ -23,6 +23,7 @@ export interface Product {
   unitsPerPack?: number;
   costPrice: number;
   sellingPrice: number;
+  wholesalePrice?: number;
   stock: number;
   lowStockThreshold: number;
   updatedAt: string;

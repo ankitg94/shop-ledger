@@ -321,6 +321,26 @@ export interface CartLineInput {
   qty: number;
   unitPrice?: number;
   sellByPack?: boolean;
+  priceTier?: 'retail' | 'wholesale';
+}
+
+export interface ProfitMarginInfo {
+  amount: number;
+  percent: number | null;
+  status: 'profit' | 'loss' | 'even';
+}
+
+export function computeProfitMargin(
+  costPrice: number,
+  sellingOrWholesalePrice: number,
+): ProfitMarginInfo {
+  const cost = Math.max(0, roundMoney(Number(costPrice) || 0));
+  const price = Math.max(0, roundMoney(Number(sellingOrWholesalePrice) || 0));
+  const amount = roundMoney(price - cost);
+  const percent = cost > 0 ? roundMoney((amount / cost) * 100) : null;
+  const status: ProfitMarginInfo['status'] =
+    amount > 0 ? 'profit' : amount < 0 ? 'loss' : 'even';
+  return { amount, percent, status };
 }
 
 export function sanitizeProductInput(
@@ -332,6 +352,13 @@ export function sanitizeProductInput(
   const cleanPackUnit = (input.packUnit ?? '').trim();
   const rawUnitsPerPack = Number(input.unitsPerPack) || 0;
   const hasPack = Boolean(cleanPackUnit) && rawUnitsPerPack > 1;
+  const rawWholesale = input.wholesalePrice;
+  const hasWholesale =
+    rawWholesale !== undefined &&
+    rawWholesale !== null &&
+    String(rawWholesale).trim() !== '' &&
+    Number.isFinite(Number(rawWholesale)) &&
+    Number(rawWholesale) >= 0;
 
   return {
     id: input.id || generateId('prod'),
@@ -343,6 +370,9 @@ export function sanitizeProductInput(
     unitsPerPack: hasPack ? roundMoney(rawUnitsPerPack) : undefined,
     costPrice: Math.max(0, roundMoney(Number(input.costPrice) || 0)),
     sellingPrice: Math.max(0, roundMoney(Number(input.sellingPrice) || 0)),
+    wholesalePrice: hasWholesale
+      ? Math.max(0, roundMoney(Number(rawWholesale)))
+      : undefined,
     stock: roundMoney(Number(input.stock) || 0),
     lowStockThreshold: Math.max(
       0,
@@ -384,7 +414,11 @@ export function buildInvoiceItemFromLine(
     product.unitsPerPack > 1;
   const multiplier = hasPack ? product.unitsPerPack! : 1;
   const unit = hasPack ? product.packUnit! : product.unit;
-  const defaultUnitPrice = roundMoney(product.sellingPrice * multiplier);
+  const baseUnitPrice =
+    line.priceTier === 'wholesale' && product.wholesalePrice !== undefined
+      ? product.wholesalePrice
+      : product.sellingPrice;
+  const defaultUnitPrice = roundMoney(baseUnitPrice * multiplier);
   const unitPrice =
     line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
       ? Math.max(0, roundMoney(line.unitPrice))

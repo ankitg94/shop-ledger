@@ -411,6 +411,10 @@ export class MongoShopStore implements ShopStore {
       unsetDoc.packUnit = 1;
       unsetDoc.unitsPerPack = 1;
     }
+    if (clean.wholesalePrice === undefined) {
+      delete updateDoc.wholesalePrice;
+      unsetDoc.wholesalePrice = 1;
+    }
 
     await this.products.updateOne(
       { id: clean.id },

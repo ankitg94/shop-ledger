@@ -11,11 +11,20 @@ import {
 } from 'lucide-react';
 import { useShop } from '../store/ShopContext';
 import {
+  computeProfitMargin,
   formatCurrency,
   formatPackBreakdown,
   roundMoney,
 } from '../store/shopLogic';
+import type { ProfitMarginInfo } from '../store/shopLogic';
 import { Product } from '../types/shop';
+
+function formatMarginBadge(info: ProfitMarginInfo, sym: string): string {
+  const sign = info.amount > 0 ? '+' : '';
+  const pct =
+    info.percent !== null ? ` (${info.percent > 0 ? '+' : ''}${info.percent}%)` : '';
+  return `${sign}${formatCurrency(info.amount, sym)}${pct}`;
+}
 
 const UNIT_OPTIONS = [
   'pcs',
@@ -62,6 +71,7 @@ export function InventoryPage() {
     unitsPerPack: '',
     costPrice: '',
     sellingPrice: '',
+    wholesalePrice: '',
     stock: '',
     lowStockThreshold: '5',
   });
@@ -135,6 +145,7 @@ export function InventoryPage() {
       unitsPerPack: '',
       costPrice: '',
       sellingPrice: '',
+      wholesalePrice: '',
       stock: '0',
       lowStockThreshold: '5',
     });
@@ -152,6 +163,10 @@ export function InventoryPage() {
       unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
       costPrice: String(product.costPrice),
       sellingPrice: String(product.sellingPrice),
+      wholesalePrice:
+        product.wholesalePrice !== undefined
+          ? String(product.wholesalePrice)
+          : '',
       stock: String(product.stock),
       lowStockThreshold: String(product.lowStockThreshold),
     });
@@ -171,6 +186,10 @@ export function InventoryPage() {
       unitsPerPack: Number(form.unitsPerPack) || undefined,
       costPrice: Number(form.costPrice) || 0,
       sellingPrice: Number(form.sellingPrice) || 0,
+      wholesalePrice:
+        form.wholesalePrice.trim() !== ''
+          ? Number(form.wholesalePrice)
+          : undefined,
       stock: Number(form.stock) || 0,
       lowStockThreshold: Number(form.lowStockThreshold) || 0,
     });
@@ -332,8 +351,8 @@ export function InventoryPage() {
                 <th>Product</th>
                 <th>Category</th>
                 <th className="num">Cost</th>
-                <th className="num">Selling Price</th>
-                <th className="num">Margin</th>
+                <th className="num">Retail / Wholesale</th>
+                <th className="num">Profit / Loss %</th>
                 <th className="num">Stock</th>
                 <th className="num">Stock Value</th>
                 <th>Quick Adjust</th>
@@ -349,7 +368,14 @@ export function InventoryPage() {
                 </tr>
               ) : (
                 filteredProducts.map((p) => {
-                  const margin = roundMoney(p.sellingPrice - p.costPrice);
+                  const retailMargin = computeProfitMargin(
+                    p.costPrice,
+                    p.sellingPrice,
+                  );
+                  const wholesaleMargin =
+                    p.wholesalePrice !== undefined
+                      ? computeProfitMargin(p.costPrice, p.wholesalePrice)
+                      : null;
                   const positiveStock = Math.max(0, p.stock);
                   const retailStockVal = roundMoney(
                     positiveStock * p.sellingPrice,
@@ -374,17 +400,52 @@ export function InventoryPage() {
                       <td className="num tabular">
                         {formatCurrency(p.costPrice, sym)}
                       </td>
-                      <td className="num tabular" style={{ fontWeight: 600 }}>
-                        {formatCurrency(p.sellingPrice, sym)}
+                      <td className="num tabular">
+                        <div style={{ fontWeight: 600 }}>
+                          {formatCurrency(p.sellingPrice, sym)}
+                        </div>
+                        {p.wholesalePrice !== undefined && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-muted)',
+                              marginTop: 1,
+                            }}
+                          >
+                            WS: {formatCurrency(p.wholesalePrice, sym)}
+                          </div>
+                        )}
                       </td>
-                      <td
-                        className="num tabular"
-                        style={{
-                          color:
-                            margin >= 0 ? 'var(--success)' : 'var(--danger)',
-                        }}
-                      >
-                        {formatCurrency(margin, sym)}
+                      <td className="num tabular">
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            color:
+                              retailMargin.status === 'loss'
+                                ? 'var(--danger)'
+                                : retailMargin.status === 'profit'
+                                  ? 'var(--success)'
+                                  : 'var(--text-muted)',
+                          }}
+                        >
+                          {formatMarginBadge(retailMargin, sym)}
+                        </div>
+                        {wholesaleMargin && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              marginTop: 1,
+                              color:
+                                wholesaleMargin.status === 'loss'
+                                  ? 'var(--danger)'
+                                  : wholesaleMargin.status === 'profit'
+                                    ? 'var(--success)'
+                                    : 'var(--text-muted)',
+                            }}
+                          >
+                            WS: {formatMarginBadge(wholesaleMargin, sym)}
+                          </div>
+                        )}
                       </td>
                       <td className="num">
                         <span
@@ -563,7 +624,7 @@ export function InventoryPage() {
                 </div>
                 <div>
                   <label className="field-label">
-                    Selling Price ({sym}) *
+                    Retail Price ({sym}) *
                   </label>
                   <input
                     type="number"
@@ -577,6 +638,94 @@ export function InventoryPage() {
                     }
                     placeholder="0"
                   />
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">
+                    Wholesale Price ({sym}, optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    className="input tabular"
+                    value={form.wholesalePrice}
+                    onChange={(e) =>
+                      setForm({ ...form, wholesalePrice: e.target.value })
+                    }
+                    placeholder="Leave blank if none"
+                  />
+                </div>
+                <div
+                  style={{
+                    background: 'var(--surface-subtle)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 7,
+                    padding: '8px 10px',
+                    fontSize: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: 3,
+                  }}
+                >
+                  {(() => {
+                    const cost = Number(form.costPrice) || 0;
+                    const retail = Number(form.sellingPrice) || 0;
+                    const rInfo = computeProfitMargin(cost, retail);
+                    const hasWs = form.wholesalePrice.trim() !== '';
+                    const wInfo = hasWs
+                      ? computeProfitMargin(cost, Number(form.wholesalePrice) || 0)
+                      : null;
+                    return (
+                      <>
+                        <div className="tabular">
+                          Retail{' '}
+                          <strong
+                            style={{
+                              color:
+                                rInfo.status === 'loss'
+                                  ? 'var(--danger)'
+                                  : rInfo.status === 'profit'
+                                    ? 'var(--success)'
+                                    : 'var(--text-muted)',
+                            }}
+                          >
+                            {rInfo.status === 'loss'
+                              ? 'Loss'
+                              : rInfo.status === 'profit'
+                                ? 'Profit'
+                                : 'Even'}
+                            : {formatMarginBadge(rInfo, sym)}
+                          </strong>
+                        </div>
+                        {wInfo && (
+                          <div className="tabular">
+                            Wholesale{' '}
+                            <strong
+                              style={{
+                                color:
+                                  wInfo.status === 'loss'
+                                    ? 'var(--danger)'
+                                    : wInfo.status === 'profit'
+                                      ? 'var(--success)'
+                                      : 'var(--text-muted)',
+                              }}
+                            >
+                              {wInfo.status === 'loss'
+                                ? 'Loss'
+                                : wInfo.status === 'profit'
+                                  ? 'Profit'
+                                  : 'Even'}
+                              : {formatMarginBadge(wInfo, sym)}
+                            </strong>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 

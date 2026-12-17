@@ -8,6 +8,7 @@ import type {
   ShopSettings,
 } from '../types/shop';
 import {
+  computeProfitMargin,
   formatCurrency,
   formatPackBreakdown,
   roundMoney,
@@ -233,7 +234,16 @@ export function downloadInventoryPdf(
   autoTable(doc, {
     startY: y,
     head: [
-      ['SKU', 'Product', 'Category', 'Cost', 'Price', 'Stock', 'Stock Value', 'Status'],
+      [
+        'SKU',
+        'Product',
+        'Cost',
+        'Retail / WS',
+        'Profit / Loss %',
+        'Stock',
+        'Stock Value',
+        'Status',
+      ],
     ],
     body: products.map((p) => {
       const status =
@@ -246,20 +256,27 @@ export function downloadInventoryPdf(
       const posQty = Math.max(0, p.stock);
       const retailVal = roundMoney(posQty * p.sellingPrice);
       const costVal = roundMoney(posQty * p.costPrice);
+      const rInfo = computeProfitMargin(p.costPrice, p.sellingPrice);
+      const rPct = rInfo.percent !== null ? ` (${rInfo.percent}%)` : '';
+      const priceText =
+        p.wholesalePrice !== undefined
+          ? `${money(p.sellingPrice, sym)}\nWS: ${money(p.wholesalePrice, sym)}`
+          : money(p.sellingPrice, sym);
       return [
         p.sku || '-',
-        p.name,
-        p.category,
+        `${p.name}\n${p.category}`,
         money(p.costPrice, sym),
-        money(p.sellingPrice, sym),
+        priceText,
+        `${rInfo.amount > 0 ? '+' : ''}${money(rInfo.amount, sym)}${rPct}`,
         packInfo ? `${p.stock} ${p.unit} (${packInfo})` : `${p.stock} ${p.unit}`,
         `${money(retailVal, sym)}\n(Cost: ${money(costVal, sym)})`,
         status,
       ];
     }),
-    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    styles: { fontSize: 8, cellPadding: 2.3 },
     headStyles: { fillColor: [15, 118, 110], textColor: 255 },
     columnStyles: {
+      2: { halign: 'right' },
       3: { halign: 'right' },
       4: { halign: 'right' },
       5: { halign: 'right' },
