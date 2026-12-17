@@ -82,7 +82,8 @@ export function BillingPage() {
       return (
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        (p.subCategory ?? '').toLowerCase().includes(q)
       );
     });
   }, [state.products, search, selectedCategory]);
@@ -376,6 +377,9 @@ export function BillingPage() {
                           <div className="product-tile-meta">
                             {product.sku ? `${product.sku} · ` : ''}
                             {product.category}
+                            {product.subCategory
+                              ? ` / ${product.subCategory}`
+                              : ''}
                             {product.packUnit &&
                             product.unitsPerPack &&
                             product.unitsPerPack > 1

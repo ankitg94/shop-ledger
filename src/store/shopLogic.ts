@@ -360,11 +360,14 @@ export function sanitizeProductInput(
     Number.isFinite(Number(rawWholesale)) &&
     Number(rawWholesale) >= 0;
 
+  const cleanSubCategory = (input.subCategory ?? '').trim();
+
   return {
     id: input.id || generateId('prod'),
     name: input.name.trim(),
     sku: (input.sku ?? '').trim(),
     category: (input.category ?? '').trim() || 'General',
+    subCategory: cleanSubCategory || undefined,
     unit: (input.unit ?? '').trim() || 'pcs',
     packUnit: hasPack ? cleanPackUnit : undefined,
     unitsPerPack: hasPack ? roundMoney(rawUnitsPerPack) : undefined,

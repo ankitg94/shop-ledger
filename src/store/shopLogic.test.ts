@@ -184,6 +184,7 @@ describe('shopLogic', () => {
       name: 'Sugar',
       sku: 'SGR-1',
       category: 'Groceries',
+      subCategory: '  ',
       unit: 'kg',
       packUnit: 'bori',
       unitsPerPack: 20,
@@ -193,6 +194,21 @@ describe('shopLogic', () => {
       stock: 40,
       lowStockThreshold: 10,
     });
+    expect(sugar.subCategory).toBeUndefined();
+
+    const arhar = sanitizeProductInput({
+      name: 'Toor / Arhar Dal (1 kg)',
+      sku: 'DAL-1',
+      category: 'Dal',
+      subCategory: 'Arhar Dal',
+      unit: 'kg',
+      costPrice: 120,
+      sellingPrice: 145,
+      stock: 25,
+      lowStockThreshold: 5,
+    });
+    expect(arhar.category).toBe('Dal');
+    expect(arhar.subCategory).toBe('Arhar Dal');
     initial.products.push(sugar);
 
     const { invoice } = createInvoiceAndUpdateState(initial, {

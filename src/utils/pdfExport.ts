@@ -264,7 +264,7 @@ export function downloadInventoryPdf(
           : money(p.sellingPrice, sym);
       return [
         p.sku || '-',
-        `${p.name}\n${p.category}`,
+        `${p.name}\n${p.category}${p.subCategory ? ` / ${p.subCategory}` : ''}`,
         money(p.costPrice, sym),
         priceText,
         `${rInfo.amount > 0 ? '+' : ''}${money(rInfo.amount, sym)}${rPct}`,

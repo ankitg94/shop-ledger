@@ -58,6 +58,7 @@ export function InventoryPage() {
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [subCategoryFilter, setSubCategoryFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -66,6 +67,7 @@ export function InventoryPage() {
     name: '',
     sku: '',
     category: 'Groceries',
+    subCategory: '',
     unit: 'pcs',
     packUnit: '',
     unitsPerPack: '',
@@ -88,6 +90,49 @@ export function InventoryPage() {
     });
     return Array.from(set);
   }, [state.products]);
+
+  const existingCategories = useMemo(() => {
+    const set = new Set<string>();
+    state.products.forEach((p) => {
+      if (p.category.trim()) set.add(p.category.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [state.products]);
+
+  const subCategoriesForFilter = useMemo(() => {
+    if (categoryFilter === 'All') return [];
+    const set = new Set<string>();
+    state.products.forEach((p) => {
+      if (p.category === categoryFilter && p.subCategory?.trim()) {
+        set.add(p.subCategory.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [state.products, categoryFilter]);
+
+  const modalSubCategories = useMemo(() => {
+    const targetCat = form.category.trim().toLowerCase();
+    if (!targetCat) return [];
+    const set = new Set<string>();
+    state.products.forEach((p) => {
+      if (
+        p.category.trim().toLowerCase() === targetCat &&
+        p.subCategory?.trim()
+      ) {
+        set.add(p.subCategory.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [state.products, form.category]);
+
+  const productsInSameCategory = useMemo(() => {
+    const targetCat = form.category.trim().toLowerCase();
+    if (!targetCat) return [];
+    return state.products.filter(
+      (p) =>
+        p.id !== editing?.id && p.category.trim().toLowerCase() === targetCat,
+    );
+  }, [state.products, form.category, editing?.id]);
 
   const stats = useMemo(() => {
     let costValue = 0;
@@ -118,6 +163,12 @@ export function InventoryPage() {
       if (categoryFilter !== 'All' && p.category !== categoryFilter) {
         return false;
       }
+      if (
+        subCategoryFilter !== 'All' &&
+        (p.subCategory ?? '') !== subCategoryFilter
+      ) {
+        return false;
+      }
       if (stockFilter === 'out' && p.stock > 0) return false;
       if (
         stockFilter === 'low' &&
@@ -129,17 +180,28 @@ export function InventoryPage() {
       return (
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        (p.subCategory ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.products, search, categoryFilter, stockFilter]);
+  }, [
+    state.products,
+    search,
+    categoryFilter,
+    subCategoryFilter,
+    stockFilter,
+  ]);
 
   const openAddModal = () => {
     setEditing(null);
     setForm({
       name: '',
       sku: '',
-      category: 'Groceries',
+      category:
+        categoryFilter !== 'All'
+          ? categoryFilter
+          : existingCategories[0] || 'Groceries',
+      subCategory: subCategoryFilter !== 'All' ? subCategoryFilter : '',
       unit: 'pcs',
       packUnit: '',
       unitsPerPack: '',
@@ -158,6 +220,7 @@ export function InventoryPage() {
       name: product.name,
       sku: product.sku,
       category: product.category,
+      subCategory: product.subCategory ?? '',
       unit: product.unit,
       packUnit: product.packUnit ?? '',
       unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
@@ -181,6 +244,7 @@ export function InventoryPage() {
       name: form.name,
       sku: form.sku,
       category: form.category,
+      subCategory: form.subCategory || undefined,
       unit: form.unit,
       packUnit: form.packUnit || undefined,
       unitsPerPack: Number(form.unitsPerPack) || undefined,
@@ -293,7 +357,10 @@ export function InventoryPage() {
               className="select"
               style={{ width: 150 }}
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setSubCategoryFilter('All');
+              }}
             >
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
@@ -301,6 +368,22 @@ export function InventoryPage() {
                 </option>
               ))}
             </select>
+
+            {subCategoriesForFilter.length > 0 && (
+              <select
+                className="select"
+                style={{ width: 155 }}
+                value={subCategoryFilter}
+                onChange={(e) => setSubCategoryFilter(e.target.value)}
+              >
+                <option value="All">All Sub-Categories</option>
+                {subCategoriesForFilter.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <div style={{ display: 'flex', gap: 6 }}>
               {(
@@ -396,6 +479,17 @@ export function InventoryPage() {
                       </td>
                       <td>
                         <span className="badge badge-neutral">{p.category}</span>
+                        {p.subCategory && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-muted)',
+                              marginTop: 2,
+                            }}
+                          >
+                            {p.subCategory}
+                          </div>
+                        )}
                       </td>
                       <td className="num tabular">
                         {formatCurrency(p.costPrice, sym)}
@@ -595,17 +689,128 @@ export function InventoryPage() {
                   />
                 </div>
                 <div>
-                  <label className="field-label">Category</label>
+                  <label className="field-label">Category *</label>
                   <input
                     className="input"
+                    list="inventory-category-list"
+                    required
                     value={form.category}
                     onChange={(e) =>
                       setForm({ ...form, category: e.target.value })
                     }
-                    placeholder="e.g. Groceries"
+                    placeholder="e.g. Dal, Groceries"
                   />
+                  <datalist id="inventory-category-list">
+                    {existingCategories.map((cat) => (
+                      <option key={cat} value={cat} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
+
+              {existingCategories.length > 0 && (
+                <div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: 'var(--text-muted)',
+                      marginBottom: 5,
+                    }}
+                  >
+                    Already listed categories (tap to select):
+                  </div>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    {existingCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`btn btn-sm ${
+                          form.category.trim().toLowerCase() ===
+                          cat.toLowerCase()
+                            ? 'btn-primary'
+                            : ''
+                        }`}
+                        style={{ padding: '3px 9px', fontSize: 11.5 }}
+                        onClick={() => setForm({ ...form, category: cat })}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="field-label">
+                  Sub-Category (optional — e.g. Arhar Dal under Dal)
+                </label>
+                <input
+                  className="input"
+                  list="inventory-subcategory-list"
+                  value={form.subCategory}
+                  onChange={(e) =>
+                    setForm({ ...form, subCategory: e.target.value })
+                  }
+                  placeholder="e.g. Arhar Dal"
+                />
+                <datalist id="inventory-subcategory-list">
+                  {modalSubCategories.map((sub) => (
+                    <option key={sub} value={sub} />
+                  ))}
+                </datalist>
+                {modalSubCategories.length > 0 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 5,
+                      flexWrap: 'wrap',
+                      marginTop: 6,
+                    }}
+                  >
+                    {modalSubCategories.map((sub) => (
+                      <button
+                        key={sub}
+                        type="button"
+                        className={`btn btn-sm ${
+                          form.subCategory.trim().toLowerCase() ===
+                          sub.toLowerCase()
+                            ? 'btn-primary'
+                            : ''
+                        }`}
+                        style={{ padding: '2px 8px', fontSize: 11.5 }}
+                        onClick={() => setForm({ ...form, subCategory: sub })}
+                      >
+                        {sub}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {productsInSameCategory.length > 0 && (
+                <div
+                  style={{
+                    background: 'var(--surface-subtle)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 7,
+                    padding: '8px 10px',
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <strong>
+                    Already in &ldquo;{form.category.trim()}&rdquo; (
+                    {productsInSameCategory.length}):
+                  </strong>{' '}
+                  {productsInSameCategory
+                    .slice(0, 6)
+                    .map((p) =>
+                      p.subCategory ? `${p.name} (${p.subCategory})` : p.name,
+                    )
+                    .join(', ')}
+                  {productsInSameCategory.length > 6 ? '…' : ''}
+                </div>
+              )}
 
               <div className="form-grid">
                 <div>

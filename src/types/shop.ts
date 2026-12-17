@@ -18,6 +18,7 @@ export interface Product {
   name: string;
   sku: string;
   category: string;
+  subCategory?: string;
   unit: string;
   packUnit?: string;
   unitsPerPack?: number;
