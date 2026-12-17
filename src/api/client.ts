@@ -14,6 +14,7 @@ export interface AuthUser {
   username: string;
   role: string;
   hasRecoveryCode?: boolean;
+  whatsappNumber?: string;
 }
 
 export class ApiError extends Error {
@@ -51,18 +52,37 @@ export const api = {
       user: AuthUser | null;
       database?: string;
       storageLabel?: string;
+      whatsappConfigured?: boolean;
     }>('/api/auth/status'),
 
-  setupOwner: (username: string, password: string) =>
+  setupOwner: (username: string, password: string, whatsappNumber = '') =>
     request<{ user: AuthUser; recoveryCode: string }>('/api/auth/setup', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, whatsappNumber }),
     }),
 
   login: (username: string, password: string) =>
     request<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
+    }),
+
+  sendForgotPinOtp: (username: string) =>
+    request<{ maskedPhone: string }>('/api/auth/forgot-pin/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({ username }),
+    }),
+
+  verifyForgotPinOtp: (username: string, otp: string, newPassword: string) =>
+    request<{ user: AuthUser }>('/api/auth/forgot-pin/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ username, otp, newPassword }),
+    }),
+
+  updateWhatsAppNumber: (whatsappNumber: string) =>
+    request<{ whatsappNumber: string }>('/api/auth/whatsapp', {
+      method: 'PUT',
+      body: JSON.stringify({ whatsappNumber }),
     }),
 
   forgotPassword: (

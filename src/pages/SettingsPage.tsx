@@ -6,6 +6,7 @@ import {
   Download,
   KeyRound,
   Lock,
+  MessageSquare,
   RotateCcw,
   Save,
   Trash2,
@@ -18,12 +19,14 @@ export function SettingsPage() {
     state,
     authUser,
     storageLabel,
+    whatsappConfigured,
     updateSettings,
     importBackup,
     resetToEmpty,
     loadDemoData,
     changePassword,
     regenerateRecoveryCode,
+    updateWhatsAppNumber,
   } = useShop();
 
   const [form, setForm] = useState(state.settings);
@@ -37,6 +40,13 @@ export function SettingsPage() {
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [whatsappInput, setWhatsappInput] = useState(
+    authUser?.whatsappNumber ?? '',
+  );
+  const [whatsappMsg, setWhatsappMsg] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [pinMsg, setPinMsg] = useState<{
     type: 'ok' | 'err';
     text: string;
@@ -78,6 +88,26 @@ export function SettingsPage() {
           err instanceof Error
             ? err.message
             : 'Could not generate recovery code.',
+      });
+    }
+  };
+
+  const handleSaveWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWhatsappMsg(null);
+    try {
+      await updateWhatsAppNumber(whatsappInput);
+      setWhatsappMsg({
+        type: 'ok',
+        text: 'WhatsApp recovery number saved!',
+      });
+    } catch (err) {
+      setWhatsappMsg({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not save WhatsApp number.',
       });
     }
   };
@@ -481,7 +511,65 @@ export function SettingsPage() {
             </div>
           </form>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <form
+              onSubmit={handleSaveWhatsApp}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                paddingBottom: 12,
+                borderBottom: '1px solid var(--border)',
+              }}
+            >
+              <strong style={{ fontSize: 13.5 }}>
+                <MessageSquare
+                  size={14}
+                  style={{ verticalAlign: '-2px', marginRight: 5 }}
+                />
+                WhatsApp Number for Forgot PIN OTP
+              </strong>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Server WhatsApp sender:{' '}
+                <strong>
+                  {whatsappConfigured
+                    ? 'Configured'
+                    : 'Not configured yet (add CallMeBot / Twilio / Meta env vars)'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="input"
+                  type="tel"
+                  value={whatsappInput}
+                  onChange={(e) => setWhatsappInput(e.target.value)}
+                  placeholder="919876543210 (with country code)"
+                />
+                <button type="submit" className="btn">
+                  Save
+                </button>
+              </div>
+              {whatsappMsg && (
+                <div
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 6,
+                    fontSize: 12.5,
+                    background:
+                      whatsappMsg.type === 'ok'
+                        ? 'var(--success-soft)'
+                        : 'var(--danger-soft)',
+                    color:
+                      whatsappMsg.type === 'ok'
+                        ? 'var(--success-ink)'
+                        : 'var(--danger-ink)',
+                  }}
+                >
+                  {whatsappMsg.text}
+                </div>
+              )}
+            </form>
+
             <strong style={{ fontSize: 13.5 }}>
               Forgot PIN Recovery Code
             </strong>

@@ -9,6 +9,8 @@ import {
 } from './auth.ts';
 import type { AuthUser } from './auth.ts';
 import type { ShopStore } from './store.ts';
+import { isWhatsAppConfigured, sendWhatsAppMessage } from './whatsapp.ts';
+import type { WhatsAppSenderFn } from './whatsapp.ts';
 import {
   createDemoState,
   createEmptyState,
@@ -33,8 +35,13 @@ function setSessionCookie(req: Request, res: Response, rawToken: string): void {
 
 export function createApp(
   store: ShopStore,
-  options: { serveStaticDist?: boolean; distDir?: string } = {},
+  options: {
+    serveStaticDist?: boolean;
+    distDir?: string;
+    whatsappSender?: WhatsAppSenderFn;
+  } = {},
 ) {
+  const whatsappSender = options.whatsappSender ?? sendWhatsAppMessage;
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
@@ -78,6 +85,8 @@ export function createApp(
         user,
         database: store.engineName,
         storageLabel: store.storageLabel,
+        whatsappConfigured:
+          Boolean(options.whatsappSender) || isWhatsAppConfigured(),
       });
     } catch (err) {
       next(err);
@@ -86,10 +95,11 @@ export function createApp(
 
   app.post('/api/auth/setup', async (req, res) => {
     try {
-      const { username, password } = req.body ?? {};
+      const { username, password, whatsappNumber } = req.body ?? {};
       const { user, recoveryCode } = await store.registerOwner(
         String(username ?? ''),
         String(password ?? ''),
+        String(whatsappNumber ?? ''),
       );
       const token = await store.createSession(user.id);
       setSessionCookie(req, res, token);
@@ -160,6 +170,57 @@ export function createApp(
       res.json({ recoveryCode });
     } catch (err) {
       next(err);
+    }
+  });
+
+  app.put('/api/auth/whatsapp', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const whatsappNumber = await store.updateWhatsAppNumber(
+        req.authUser!.id,
+        String(req.body?.whatsappNumber ?? ''),
+      );
+      res.json({ whatsappNumber });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Could not save WhatsApp number.',
+      });
+    }
+  });
+
+  app.post('/api/auth/forgot-pin/send-otp', async (req, res) => {
+    try {
+      const { username } = req.body ?? {};
+      const result = await store.requestWhatsAppOtp(
+        String(username ?? ''),
+        whatsappSender,
+      );
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error ? err.message : 'Could not send WhatsApp OTP.',
+      });
+    }
+  });
+
+  app.post('/api/auth/forgot-pin/verify-otp', async (req, res) => {
+    try {
+      const { username, otp, newPassword } = req.body ?? {};
+      const user = await store.verifyWhatsAppOtpAndResetPin(
+        String(username ?? ''),
+        String(otp ?? ''),
+        String(newPassword ?? ''),
+      );
+      const token = await store.createSession(user.id);
+      setSessionCookie(req, res, token);
+      res.json({ user });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid or expired OTP.',
+      });
     }
   });
 

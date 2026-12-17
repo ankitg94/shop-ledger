@@ -25,12 +25,24 @@ interface ShopContextValue {
   authStatus: AuthStatus;
   authUser: AuthUser | null;
   storageLabel: string;
+  whatsappConfigured: boolean;
   pendingRecoveryCode: string | null;
   dismissRecoveryCode: () => void;
   connectionError: string | null;
   retryConnection: () => Promise<void>;
-  setupOwner: (username: string, password: string) => Promise<void>;
+  setupOwner: (
+    username: string,
+    password: string,
+    whatsappNumber?: string,
+  ) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
+  sendForgotPinOtp: (username: string) => Promise<string>;
+  verifyForgotPinOtp: (
+    username: string,
+    otp: string,
+    newPassword: string,
+  ) => Promise<void>;
+  updateWhatsAppNumber: (whatsappNumber: string) => Promise<void>;
   resetPinWithRecovery: (
     username: string,
     recoveryCode: string,
@@ -72,6 +84,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [storageLabel, setStorageLabel] = useState<string>('Database');
+  const [whatsappConfigured, setWhatsappConfigured] = useState<boolean>(false);
   const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(
     null,
   );
@@ -85,6 +98,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       if (status.storageLabel) {
         setStorageLabel(status.storageLabel);
       }
+      setWhatsappConfigured(Boolean(status.whatsappConfigured));
       if (status.needsSetup) {
         setAuthUser(null);
         setAuthStatus('setup');
@@ -121,8 +135,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     throw err;
   };
 
-  const setupOwner = async (username: string, password: string) => {
-    const { user, recoveryCode } = await api.setupOwner(username, password);
+  const setupOwner = async (
+    username: string,
+    password: string,
+    whatsappNumber = '',
+  ) => {
+    const { user, recoveryCode } = await api.setupOwner(
+      username,
+      password,
+      whatsappNumber,
+    );
     setAuthUser(user);
     setPendingRecoveryCode(recoveryCode);
     const { state: serverState } = await api.getState();
@@ -136,6 +158,35 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     const { state: serverState } = await api.getState();
     setState(serverState);
     setAuthStatus('authenticated');
+  };
+
+  const sendForgotPinOtp = async (username: string): Promise<string> => {
+    const { maskedPhone } = await api.sendForgotPinOtp(username);
+    return maskedPhone;
+  };
+
+  const verifyForgotPinOtp = async (
+    username: string,
+    otp: string,
+    newPassword: string,
+  ) => {
+    const { user } = await api.verifyForgotPinOtp(username, otp, newPassword);
+    setAuthUser(user);
+    const { state: serverState } = await api.getState();
+    setState(serverState);
+    setAuthStatus('authenticated');
+  };
+
+  const updateWhatsAppNumber = async (whatsappNumber: string) => {
+    try {
+      const { whatsappNumber: saved } =
+        await api.updateWhatsAppNumber(whatsappNumber);
+      setAuthUser((prev) =>
+        prev ? { ...prev, whatsappNumber: saved } : prev,
+      );
+    } catch (err) {
+      handleApiError(err);
+    }
   };
 
   const resetPinWithRecovery = async (
@@ -305,12 +356,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         authStatus,
         authUser,
         storageLabel,
+        whatsappConfigured,
         pendingRecoveryCode,
         dismissRecoveryCode: () => setPendingRecoveryCode(null),
         connectionError,
         retryConnection: bootstrap,
         setupOwner,
         login,
+        sendForgotPinOtp,
+        verifyForgotPinOtp,
+        updateWhatsAppNumber,
         resetPinWithRecovery,
         changePassword,
         regenerateRecoveryCode,

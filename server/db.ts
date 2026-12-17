@@ -46,6 +46,11 @@ function initSchema(db: DatabaseSync): void {
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       recovery_code_hash TEXT,
+      whatsapp_number TEXT,
+      otp_hash TEXT,
+      otp_expires_at TEXT,
+      otp_attempts INTEGER NOT NULL DEFAULT 0,
+      otp_sent_at TEXT,
       role TEXT NOT NULL DEFAULT 'owner',
       created_at TEXT NOT NULL
     );
@@ -143,8 +148,24 @@ function initSchema(db: DatabaseSync): void {
   const userCols = db
     .prepare("PRAGMA table_info('users')")
     .all() as Array<{ name: string }>;
-  if (!userCols.some((c) => c.name === 'recovery_code_hash')) {
+  const colNames = new Set(userCols.map((c) => c.name));
+  if (!colNames.has('recovery_code_hash')) {
     db.exec('ALTER TABLE users ADD COLUMN recovery_code_hash TEXT;');
+  }
+  if (!colNames.has('whatsapp_number')) {
+    db.exec('ALTER TABLE users ADD COLUMN whatsapp_number TEXT;');
+  }
+  if (!colNames.has('otp_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN otp_hash TEXT;');
+  }
+  if (!colNames.has('otp_expires_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN otp_expires_at TEXT;');
+  }
+  if (!colNames.has('otp_attempts')) {
+    db.exec('ALTER TABLE users ADD COLUMN otp_attempts INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!colNames.has('otp_sent_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN otp_sent_at TEXT;');
   }
 
   const existingSettings = db

@@ -19,8 +19,12 @@ import {
   hasAnyOwnerAccount,
   regenerateRecoveryCode,
   registerOwner,
+  requestWhatsAppOtpInDb,
   resetPasswordWithRecovery,
+  updateOwnerWhatsApp,
+  verifyWhatsAppOtpInDb,
 } from './auth.ts';
+import type { WhatsAppSenderFn } from './whatsapp.ts';
 import {
   adjustProductStockInDb,
   createBillInDb,
@@ -54,8 +58,9 @@ export class SqliteShopStore implements ShopStore {
   async registerOwner(
     username: string,
     password: string,
+    whatsappNumber = '',
   ): Promise<{ user: AuthUser; recoveryCode: string }> {
-    return registerOwner(this.db, username, password);
+    return registerOwner(this.db, username, password, whatsappNumber);
   }
 
   async authenticateUser(
@@ -63,6 +68,34 @@ export class SqliteShopStore implements ShopStore {
     password: string,
   ): Promise<AuthUser | null> {
     return authenticateUser(this.db, username, password);
+  }
+
+  async updateWhatsAppNumber(
+    userId: string,
+    whatsappNumber: string,
+  ): Promise<string> {
+    return updateOwnerWhatsApp(this.db, userId, whatsappNumber);
+  }
+
+  async requestWhatsAppOtp(
+    username: string,
+    sender: WhatsAppSenderFn,
+  ): Promise<{ maskedPhone: string }> {
+    const settings = getSettingsFromDb(this.db);
+    return requestWhatsAppOtpInDb(
+      this.db,
+      username,
+      sender,
+      settings.shopName,
+    );
+  }
+
+  async verifyWhatsAppOtpAndResetPin(
+    username: string,
+    otp: string,
+    newPassword: string,
+  ): Promise<AuthUser> {
+    return verifyWhatsAppOtpInDb(this.db, username, otp, newPassword);
   }
 
   async regenerateRecoveryCode(userId: string): Promise<string> {

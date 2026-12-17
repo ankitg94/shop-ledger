@@ -1,14 +1,40 @@
 import { useState } from 'react';
-import { ArrowLeft, KeyRound, Lock, ShieldCheck, Store } from 'lucide-react';
+import {
+  ArrowLeft,
+  KeyRound,
+  Lock,
+  MessageSquare,
+  Send,
+  ShieldCheck,
+  Store,
+} from 'lucide-react';
 import { useShop } from '../store/ShopContext';
 
 export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
-  const { setupOwner, login, resetPinWithRecovery, storageLabel } = useShop();
+  const {
+    setupOwner,
+    login,
+    sendForgotPinOtp,
+    verifyForgotPinOtp,
+    resetPinWithRecovery,
+    storageLabel,
+  } = useShop();
+
   const [view, setView] = useState<'setup' | 'login' | 'forgot'>(mode);
+  const [forgotTab, setForgotTab] = useState<'whatsapp' | 'recovery'>(
+    'whatsapp',
+  );
+
   const [username, setUsername] = useState(mode === 'setup' ? 'owner' : '');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
+
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,14 +43,38 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     setPassword('');
     setConfirmPassword('');
     setRecoveryCode('');
+    setOtpInput('');
+    setOtpSentTo(null);
     setView(next);
+  };
+
+  const handleSendWhatsAppOtp = async () => {
+    setError(null);
+    if (!username.trim()) {
+      setError('Enter your username first.');
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const masked = await sendForgotPinOtp(username);
+      setOtpSentTo(masked);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to send WhatsApp OTP.',
+      );
+    } finally {
+      setSendingOtp(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if ((view === 'setup' || view === 'forgot') && password !== confirmPassword) {
+    if (
+      (view === 'setup' || view === 'forgot') &&
+      password !== confirmPassword
+    ) {
       setError('PIN / Passwords do not match.');
       return;
     }
@@ -32,16 +82,18 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     setSubmitting(true);
     try {
       if (view === 'setup') {
-        await setupOwner(username, password);
+        await setupOwner(username, password, whatsappNumber);
       } else if (view === 'forgot') {
-        await resetPinWithRecovery(username, recoveryCode, password);
+        if (forgotTab === 'whatsapp') {
+          await verifyForgotPinOtp(username, otpInput, password);
+        } else {
+          await resetPinWithRecovery(username, recoveryCode, password);
+        }
       } else {
         await login(username, password);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Authentication failed.',
-      );
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setSubmitting(false);
     }
@@ -59,7 +111,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
     >
       <form
         className="card"
-        style={{ width: '100%', maxWidth: 430, padding: 26 }}
+        style={{ width: '100%', maxWidth: 440, padding: 26 }}
         onSubmit={handleSubmit}
       >
         <div
@@ -91,7 +143,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
               {view === 'setup'
                 ? 'Secure your shop database before opening'
                 : view === 'forgot'
-                  ? 'Enter your saved Recovery Code (or OWNER_RESET_CODE)'
+                  ? 'Get a 6-digit OTP on your WhatsApp or use Recovery Code'
                   : 'Sign in to access billing, debt ledger & inventory'}
             </p>
           </div>
@@ -118,6 +170,44 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
           </span>
         </div>
 
+        {view === 'forgot' && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 8,
+              marginBottom: 14,
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                forgotTab === 'whatsapp' ? 'btn-primary' : ''
+              }`}
+              onClick={() => {
+                setForgotTab('whatsapp');
+                setError(null);
+              }}
+            >
+              <MessageSquare size={14} />
+              WhatsApp OTP
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                forgotTab === 'recovery' ? 'btn-primary' : ''
+              }`}
+              onClick={() => {
+                setForgotTab('recovery');
+                setError(null);
+              }}
+            >
+              <KeyRound size={14} />
+              Recovery Code
+            </button>
+          </div>
+        )}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label className="field-label">Username</label>
@@ -132,7 +222,72 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
             />
           </div>
 
-          {view === 'forgot' && (
+          {view === 'setup' && (
+            <div>
+              <label className="field-label">
+                WhatsApp Number (for Forgot PIN OTP, with country code)
+              </label>
+              <input
+                className="input"
+                type="tel"
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                placeholder="e.g. 919876543210"
+              />
+            </div>
+          )}
+
+          {view === 'forgot' && forgotTab === 'whatsapp' && (
+            <>
+              <div>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: '100%' }}
+                  disabled={sendingOtp}
+                  onClick={() => void handleSendWhatsAppOtp()}
+                >
+                  <Send size={14} />
+                  {sendingOtp
+                    ? 'Sending OTP...'
+                    : otpSentTo
+                      ? 'Resend WhatsApp OTP'
+                      : 'Send 6-Digit OTP to WhatsApp'}
+                </button>
+                {otpSentTo && (
+                  <div
+                    style={{
+                      marginTop: 7,
+                      fontSize: 12,
+                      color: 'var(--success-ink)',
+                      background: 'var(--success-soft)',
+                      padding: '7px 10px',
+                      borderRadius: 6,
+                    }}
+                  >
+                    OTP sent to WhatsApp <strong>{otpSentTo}</strong> (valid 10
+                    minutes).
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="field-label">6-Digit WhatsApp OTP</label>
+                <input
+                  className="input tabular"
+                  required
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value)}
+                  placeholder="Enter 6-digit code"
+                  style={{ letterSpacing: '0.16em', fontWeight: 700 }}
+                />
+              </div>
+            </>
+          )}
+
+          {view === 'forgot' && forgotTab === 'recovery' && (
             <div>
               <label className="field-label">Recovery Code</label>
               <input
@@ -192,11 +347,7 @@ export function AuthPage({ mode }: { mode: 'setup' | 'login' }) {
 
           {(view === 'setup' || view === 'forgot') && (
             <div>
-              <label className="field-label">
-                {view === 'forgot'
-                  ? 'Confirm New Password / PIN'
-                  : 'Confirm Password / PIN'}
-              </label>
+              <label className="field-label">Confirm New Password / PIN</label>
               <input
                 type="password"
                 className="input"
