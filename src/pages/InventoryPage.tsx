@@ -1,0 +1,594 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Edit3,
+  Minus,
+  PackagePlus,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import { useShop } from '../store/ShopContext';
+import { formatCurrency, roundMoney } from '../store/shopLogic';
+import { Product } from '../types/shop';
+
+const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'ml', 'pack', 'bag', 'bottle', 'box'];
+
+export function InventoryPage() {
+  const { state, addOrUpdateProduct, adjustProductStock, deleteProduct } =
+    useShop();
+  const sym = state.settings.currencySymbol;
+
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [form, setForm] = useState({
+    name: '',
+    sku: '',
+    category: 'Groceries',
+    unit: 'pcs',
+    costPrice: '',
+    sellingPrice: '',
+    stock: '',
+    lowStockThreshold: '5',
+  });
+
+  // Quick restock modal
+  const [restockTarget, setRestockTarget] = useState<Product | null>(null);
+  const [restockQty, setRestockQty] = useState('10');
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(['All']);
+    state.products.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set);
+  }, [state.products]);
+
+  const stats = useMemo(() => {
+    let costValue = 0;
+    let retailValue = 0;
+    let lowCount = 0;
+    let outCount = 0;
+
+    for (const p of state.products) {
+      const positiveStock = Math.max(0, p.stock);
+      costValue += positiveStock * p.costPrice;
+      retailValue += positiveStock * p.sellingPrice;
+      if (p.stock <= 0) outCount++;
+      else if (p.stock <= p.lowStockThreshold) lowCount++;
+    }
+
+    return {
+      totalSkus: state.products.length,
+      costValue: roundMoney(costValue),
+      retailValue: roundMoney(retailValue),
+      lowCount,
+      outCount,
+    };
+  }, [state.products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.products.filter((p) => {
+      if (categoryFilter !== 'All' && p.category !== categoryFilter) {
+        return false;
+      }
+      if (stockFilter === 'out' && p.stock > 0) return false;
+      if (
+        stockFilter === 'low' &&
+        (p.stock <= 0 || p.stock > p.lowStockThreshold)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [state.products, search, categoryFilter, stockFilter]);
+
+  const openAddModal = () => {
+    setEditing(null);
+    setForm({
+      name: '',
+      sku: '',
+      category: 'Groceries',
+      unit: 'pcs',
+      costPrice: '',
+      sellingPrice: '',
+      stock: '0',
+      lowStockThreshold: '5',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (product: Product) => {
+    setEditing(product);
+    setForm({
+      name: product.name,
+      sku: product.sku,
+      category: product.category,
+      unit: product.unit,
+      costPrice: String(product.costPrice),
+      sellingPrice: String(product.sellingPrice),
+      stock: String(product.stock),
+      lowStockThreshold: String(product.lowStockThreshold),
+    });
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) return;
+    await addOrUpdateProduct({
+      id: editing?.id,
+      name: form.name,
+      sku: form.sku,
+      category: form.category,
+      unit: form.unit,
+      costPrice: Number(form.costPrice) || 0,
+      sellingPrice: Number(form.sellingPrice) || 0,
+      stock: Number(form.stock) || 0,
+      lowStockThreshold: Number(form.lowStockThreshold) || 0,
+    });
+    setModalOpen(false);
+  };
+
+  const handleRestockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockTarget) return;
+    const delta = Number(restockQty) || 0;
+    if (delta !== 0) {
+      await adjustProductStock(restockTarget.id, delta);
+    }
+    setRestockTarget(null);
+  };
+
+  return (
+    <div>
+      {/* KPI Summary */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Total Items (SKUs)</span>
+          </div>
+          <div className="kpi-value tabular">{stats.totalSkus}</div>
+          <div className="kpi-meta">Active catalog products</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Stock Value (Cost)</span>
+          </div>
+          <div className="kpi-value tabular">
+            {formatCurrency(stats.costValue, sym)}
+          </div>
+          <div className="kpi-meta">
+            Retail value: {formatCurrency(stats.retailValue, sym)}
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Low Stock Alerts</span>
+          </div>
+          <div
+            className="kpi-value tabular"
+            style={{ color: stats.lowCount > 0 ? 'var(--warning)' : undefined }}
+          >
+            {stats.lowCount}
+          </div>
+          <div className="kpi-meta">At or below alert threshold</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Out of Stock</span>
+          </div>
+          <div
+            className="kpi-value tabular"
+            style={{ color: stats.outCount > 0 ? 'var(--danger)' : undefined }}
+          >
+            {stats.outCount}
+          </div>
+          <div className="kpi-meta">Items needing immediate restock</div>
+        </div>
+      </div>
+
+      {/* Main Table Card */}
+      <div className="card">
+        <div className="card-header" style={{ flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, flex: 1, flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', minWidth: 220, flex: 1 }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: '#64748b',
+                }}
+              />
+              <input
+                className="input"
+                style={{ paddingLeft: 32 }}
+                placeholder="Search item name, SKU, or category..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+
+            <select
+              className="select"
+              style={{ width: 150 }}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'All' ? 'All Categories' : cat}
+                </option>
+              ))}
+            </select>
+
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(
+                [
+                  ['all', 'All'],
+                  ['low', 'Low Stock'],
+                  ['out', 'Out'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`btn btn-sm ${
+                    stockFilter === key ? 'btn-primary' : ''
+                  }`}
+                  onClick={() => setStockFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button className="btn btn-primary" onClick={openAddModal}>
+            <PackagePlus size={15} />
+            Add Product
+          </button>
+        </div>
+
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Category</th>
+                <th className="num">Cost</th>
+                <th className="num">Selling Price</th>
+                <th className="num">Margin</th>
+                <th className="num">Stock</th>
+                <th>Quick Adjust</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="empty-state">
+                    No inventory items found. Click "Add Product" to create one.
+                  </td>
+                </tr>
+              ) : (
+                filteredProducts.map((p) => {
+                  const margin = roundMoney(p.sellingPrice - p.costPrice);
+                  const isOut = p.stock <= 0;
+                  const isLow = !isOut && p.stock <= p.lowStockThreshold;
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{p.name}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {p.sku ? `SKU: ${p.sku}` : 'No SKU'} · Unit: {p.unit}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="badge badge-neutral">{p.category}</span>
+                      </td>
+                      <td className="num tabular">
+                        {formatCurrency(p.costPrice, sym)}
+                      </td>
+                      <td className="num tabular" style={{ fontWeight: 600 }}>
+                        {formatCurrency(p.sellingPrice, sym)}
+                      </td>
+                      <td
+                        className="num tabular"
+                        style={{
+                          color:
+                            margin >= 0 ? 'var(--success)' : 'var(--danger)',
+                        }}
+                      >
+                        {formatCurrency(margin, sym)}
+                      </td>
+                      <td className="num">
+                        <span
+                          className={`badge tabular ${
+                            isOut
+                              ? 'badge-danger'
+                              : isLow
+                                ? 'badge-warning'
+                                : 'badge-success'
+                          }`}
+                        >
+                          {(isOut || isLow) && <AlertTriangle size={11} />}
+                          {p.stock} {p.unit}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            className="btn btn-sm"
+                            style={{ padding: '4px 7px' }}
+                            title="Decrease by 1"
+                            onClick={() => adjustProductStock(p.id, -1)}
+                          >
+                            <Minus size={12} />
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            style={{ padding: '4px 7px' }}
+                            title="Increase by 1"
+                            onClick={() => adjustProductStock(p.id, 1)}
+                          >
+                            <Plus size={12} />
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setRestockTarget(p);
+                              setRestockQty('10');
+                            }}
+                          >
+                            Restock
+                          </button>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => openEditModal(p)}
+                          title="Edit"
+                        >
+                          <Edit3 size={14} />
+                        </button>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          style={{ color: 'var(--danger)' }}
+                          title="Delete"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Remove "${p.name}" from inventory?`,
+                              )
+                            ) {
+                              deleteProduct(p.id);
+                            }
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add / Edit Product Modal */}
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmit}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">
+                {editing ? 'Edit Product' : 'Add New Product'}
+              </h3>
+            </div>
+            <div
+              className="modal-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
+              <div>
+                <label className="field-label">Product Name *</label>
+                <input
+                  className="input"
+                  required
+                  autoFocus
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Basmati Rice (5 kg)"
+                />
+              </div>
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">SKU / Barcode</label>
+                  <input
+                    className="input"
+                    value={form.sku}
+                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                    placeholder="e.g. GRC-101"
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Category</label>
+                  <input
+                    className="input"
+                    value={form.category}
+                    onChange={(e) =>
+                      setForm({ ...form, category: e.target.value })
+                    }
+                    placeholder="e.g. Groceries"
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">Cost Price ({sym})</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    className="input tabular"
+                    value={form.costPrice}
+                    onChange={(e) =>
+                      setForm({ ...form, costPrice: e.target.value })
+                    }
+                    placeholder="0"
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    Selling Price ({sym}) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    className="input tabular"
+                    value={form.sellingPrice}
+                    onChange={(e) =>
+                      setForm({ ...form, sellingPrice: e.target.value })
+                    }
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">Current Stock Qty</label>
+                  <input
+                    type="number"
+                    step="any"
+                    className="input tabular"
+                    value={form.stock}
+                    onChange={(e) =>
+                      setForm({ ...form, stock: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Unit</label>
+                  <select
+                    className="select"
+                    value={form.unit}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">Low Stock Alert Threshold</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  className="input tabular"
+                  value={form.lowStockThreshold}
+                  onChange={(e) =>
+                    setForm({ ...form, lowStockThreshold: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setModalOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Save Product
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Restock Modal */}
+      {restockTarget && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setRestockTarget(null)}
+        >
+          <form
+            className="modal-card"
+            style={{ maxWidth: 380 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleRestockSubmit}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">Restock — {restockTarget.name}</h3>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+                Current stock:{' '}
+                <strong>
+                  {restockTarget.stock} {restockTarget.unit}
+                </strong>
+              </p>
+              <label className="field-label">
+                Add Quantity ({restockTarget.unit})
+              </label>
+              <input
+                type="number"
+                step="any"
+                autoFocus
+                required
+                className="input tabular"
+                value={restockQty}
+                onChange={(e) => setRestockQty(e.target.value)}
+              />
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setRestockTarget(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Update Stock
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,593 @@
+import type {
+  Customer,
+  DebtTransaction,
+  Invoice,
+  InvoiceItem,
+  InvoicePaymentMode,
+  InvoiceStatus,
+  PaymentMethod,
+  Product,
+  ShopSettings,
+  ShopState,
+} from '../types/shop.ts';
+
+export const STORE_VERSION = 1;
+export const STORAGE_KEY = 'shopledger_state_v1';
+
+export function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function generateId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function formatCurrency(amount: number, symbol = '₹'): string {
+  const abs = Math.abs(amount);
+  const formatted = abs.toLocaleString('en-IN', {
+    minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  const prefix = amount < 0 ? '-' : '';
+  return symbol ? `${prefix}${symbol}${formatted}` : `${prefix}${formatted}`;
+}
+
+export const DEFAULT_SETTINGS: ShopSettings = {
+  shopName: 'My Local Shop',
+  shopPhone: '+91 98765 43210',
+  shopAddress: 'Main Market Road',
+  currencySymbol: '₹',
+  defaultTaxPercent: 0,
+  taxLabel: 'GST',
+  receiptFooter: 'Thank you for your business! Visit again.',
+  nextInvoiceNumber: 1001,
+};
+
+export function createEmptyState(settings: Partial<ShopSettings> = {}): ShopState {
+  return {
+    version: STORE_VERSION,
+    settings: { ...DEFAULT_SETTINGS, ...settings },
+    products: [],
+    customers: [],
+    debtTransactions: [],
+    invoices: [],
+  };
+}
+
+export function createDemoState(): ShopState {
+  const now = Date.now();
+  const hoursAgo = (h: number) => new Date(now - h * 3600 * 1000).toISOString();
+  const daysAgo = (d: number) => new Date(now - d * 24 * 3600 * 1000).toISOString();
+
+  const products: Product[] = [
+    {
+      id: 'prod_rice',
+      name: 'Basmati Rice (5 kg)',
+      sku: 'GRC-101',
+      category: 'Groceries',
+      unit: 'bag',
+      costPrice: 410,
+      sellingPrice: 480,
+      stock: 18,
+      lowStockThreshold: 5,
+      updatedAt: daysAgo(2),
+    },
+    {
+      id: 'prod_oil',
+      name: 'Sunflower Cooking Oil (1 L)',
+      sku: 'GRC-102',
+      category: 'Groceries',
+      unit: 'bottle',
+      costPrice: 128,
+      sellingPrice: 155,
+      stock: 4,
+      lowStockThreshold: 6,
+      updatedAt: daysAgo(1),
+    },
+    {
+      id: 'prod_milk',
+      name: 'Fresh Full Cream Milk (1 L)',
+      sku: 'DRY-201',
+      category: 'Dairy',
+      unit: 'pack',
+      costPrice: 58,
+      sellingPrice: 66,
+      stock: 24,
+      lowStockThreshold: 8,
+      updatedAt: hoursAgo(5),
+    },
+    {
+      id: 'prod_tea',
+      name: 'Assam Gold Tea (500 g)',
+      sku: 'BEV-301',
+      category: 'Beverages',
+      unit: 'pack',
+      costPrice: 185,
+      sellingPrice: 230,
+      stock: 12,
+      lowStockThreshold: 4,
+      updatedAt: daysAgo(3),
+    },
+    {
+      id: 'prod_sugar',
+      name: 'Refined Sugar (1 kg)',
+      sku: 'GRC-105',
+      category: 'Groceries',
+      unit: 'kg',
+      costPrice: 40,
+      sellingPrice: 48,
+      stock: 3,
+      lowStockThreshold: 10,
+      updatedAt: hoursAgo(12),
+    },
+    {
+      id: 'prod_soap',
+      name: 'Herbal Bath Soap (Pack of 4)',
+      sku: 'HHD-401',
+      category: 'Household',
+      unit: 'pack',
+      costPrice: 112,
+      sellingPrice: 140,
+      stock: 15,
+      lowStockThreshold: 5,
+      updatedAt: daysAgo(4),
+    },
+  ];
+
+  const customers: Customer[] = [
+    {
+      id: 'cust_ramesh',
+      name: 'Ramesh Sharma',
+      phone: '9820112233',
+      address: 'Lane 4, Shanti Nagar',
+      notes: 'Monthly grocery account',
+      creditLimit: 5000,
+      createdAt: daysAgo(14),
+    },
+    {
+      id: 'cust_priya',
+      name: 'Priya Verma',
+      phone: '9811445566',
+      address: 'Block B, Green Park',
+      notes: 'Pays every Saturday via UPI',
+      creditLimit: 3000,
+      createdAt: daysAgo(10),
+    },
+    {
+      id: 'cust_khan',
+      name: 'Imran Khan',
+      phone: '9900778899',
+      address: 'Station Road',
+      notes: '',
+      creditLimit: 4000,
+      createdAt: daysAgo(6),
+    },
+  ];
+
+  const invoices: Invoice[] = [
+    {
+      id: 'inv_1001',
+      invoiceNumber: 'INV-1001',
+      customerId: 'cust_ramesh',
+      customerName: 'Ramesh Sharma',
+      items: [
+        {
+          productId: 'prod_rice',
+          name: 'Basmati Rice (5 kg)',
+          sku: 'GRC-101',
+          unit: 'bag',
+          qty: 2,
+          unitPrice: 480,
+          costPrice: 410,
+          lineTotal: 960,
+        },
+        {
+          productId: 'prod_oil',
+          name: 'Sunflower Cooking Oil (1 L)',
+          sku: 'GRC-102',
+          unit: 'bottle',
+          qty: 2,
+          unitPrice: 155,
+          costPrice: 128,
+          lineTotal: 310,
+        },
+      ],
+      subtotal: 1270,
+      discount: 20,
+      taxPercent: 0,
+      taxAmount: 0,
+      total: 1250,
+      amountPaid: 500,
+      amountDue: 750,
+      paymentMode: 'Split',
+      status: 'partial',
+      note: 'Rest on Udhar',
+      createdAt: daysAgo(2),
+    },
+    {
+      id: 'inv_1002',
+      invoiceNumber: 'INV-1002',
+      customerId: 'cust_priya',
+      customerName: 'Priya Verma',
+      items: [
+        {
+          productId: 'prod_tea',
+          name: 'Assam Gold Tea (500 g)',
+          sku: 'BEV-301',
+          unit: 'pack',
+          qty: 1,
+          unitPrice: 230,
+          costPrice: 185,
+          lineTotal: 230,
+        },
+        {
+          productId: 'prod_milk',
+          name: 'Fresh Full Cream Milk (1 L)',
+          sku: 'DRY-201',
+          unit: 'pack',
+          qty: 3,
+          unitPrice: 66,
+          costPrice: 58,
+          lineTotal: 198,
+        },
+      ],
+      subtotal: 428,
+      discount: 0,
+      taxPercent: 0,
+      taxAmount: 0,
+      total: 428,
+      amountPaid: 428,
+      amountDue: 0,
+      paymentMode: 'UPI',
+      status: 'paid',
+      note: '',
+      createdAt: hoursAgo(3),
+    },
+  ];
+
+  const debtTransactions: DebtTransaction[] = [
+    {
+      id: 'tx_1',
+      customerId: 'cust_ramesh',
+      type: 'credit_sale',
+      amount: 750,
+      note: 'Balance due on INV-1001',
+      invoiceId: 'inv_1001',
+      invoiceNumber: 'INV-1001',
+      createdAt: daysAgo(2),
+    },
+    {
+      id: 'tx_2',
+      customerId: 'cust_ramesh',
+      type: 'payment',
+      amount: 250,
+      paymentMethod: 'Cash',
+      note: 'Partial cash payment',
+      createdAt: daysAgo(1),
+    },
+    {
+      id: 'tx_3',
+      customerId: 'cust_khan',
+      type: 'adjustment_add',
+      amount: 1150,
+      note: 'Previous register opening balance',
+      createdAt: daysAgo(5),
+    },
+  ];
+
+  return {
+    version: STORE_VERSION,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      nextInvoiceNumber: 1003,
+    },
+    products,
+    customers,
+    debtTransactions,
+    invoices,
+  };
+}
+
+export function getCustomerBalance(
+  customerId: string,
+  transactions: DebtTransaction[],
+): number {
+  let balance = 0;
+  for (const tx of transactions) {
+    if (tx.customerId !== customerId) continue;
+    if (tx.type === 'credit_sale' || tx.type === 'adjustment_add') {
+      balance += tx.amount;
+    } else if (tx.type === 'payment' || tx.type === 'adjustment_sub') {
+      balance -= tx.amount;
+    }
+  }
+  return roundMoney(balance);
+}
+
+export function getTotalOutstandingDebt(state: ShopState): number {
+  let total = 0;
+  for (const c of state.customers) {
+    const bal = getCustomerBalance(c.id, state.debtTransactions);
+    if (bal > 0) total += bal;
+  }
+  return roundMoney(total);
+}
+
+export interface CartLineInput {
+  productId: string;
+  qty: number;
+  unitPrice?: number;
+}
+
+export interface CheckoutInput {
+  items: CartLineInput[];
+  customerId?: string;
+  discount: number;
+  taxPercent: number;
+  amountPaid: number;
+  paymentMode: InvoicePaymentMode;
+  note?: string;
+}
+
+export interface CheckoutTotals {
+  subtotal: number;
+  discount: number;
+  taxAmount: number;
+  total: number;
+  amountPaid: number;
+  amountDue: number;
+  status: InvoiceStatus;
+}
+
+export function calculateCheckoutTotals(
+  items: Array<{ qty: number; unitPrice: number }>,
+  discount: number,
+  taxPercent: number,
+  amountPaid: number,
+): CheckoutTotals {
+  const subtotal = roundMoney(
+    items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0),
+  );
+  const safeDiscount = Math.max(0, Math.min(roundMoney(discount), subtotal));
+  const taxable = roundMoney(subtotal - safeDiscount);
+  const safeTaxPercent = Math.max(0, taxPercent);
+  const taxAmount = roundMoney((taxable * safeTaxPercent) / 100);
+  const total = roundMoney(taxable + taxAmount);
+  const safePaid = Math.max(0, Math.min(roundMoney(amountPaid), total));
+  const amountDue = roundMoney(total - safePaid);
+
+  let status: InvoiceStatus = 'paid';
+  if (amountDue <= 0) {
+    status = 'paid';
+  } else if (safePaid > 0) {
+    status = 'partial';
+  } else {
+    status = 'unpaid';
+  }
+
+  return {
+    subtotal,
+    discount: safeDiscount,
+    taxAmount,
+    total,
+    amountPaid: safePaid,
+    amountDue,
+    status,
+  };
+}
+
+export function createInvoiceAndUpdateState(
+  state: ShopState,
+  input: CheckoutInput,
+): { state: ShopState; invoice: Invoice } {
+  if (!input.items.length) {
+    throw new Error('Add at least one item to generate a bill.');
+  }
+
+  const productMap = new Map(state.products.map((p) => [p.id, p]));
+  const invoiceItems: InvoiceItem[] = [];
+
+  for (const line of input.items) {
+    const product = productMap.get(line.productId);
+    if (!product) {
+      throw new Error('Selected product was not found in inventory.');
+    }
+    if (!Number.isFinite(line.qty) || line.qty <= 0) {
+      throw new Error(`Invalid quantity for ${product.name}.`);
+    }
+    const unitPrice =
+      line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
+        ? Math.max(0, roundMoney(line.unitPrice))
+        : product.sellingPrice;
+
+    invoiceItems.push({
+      productId: product.id,
+      name: product.name,
+      sku: product.sku,
+      unit: product.unit,
+      qty: roundMoney(line.qty),
+      unitPrice,
+      costPrice: product.costPrice,
+      lineTotal: roundMoney(line.qty * unitPrice),
+    });
+  }
+
+  const totals = calculateCheckoutTotals(
+    invoiceItems,
+    input.discount,
+    input.taxPercent,
+    input.amountPaid,
+  );
+
+  let customer: Customer | undefined;
+  if (input.customerId) {
+    customer = state.customers.find((c) => c.id === input.customerId);
+    if (!customer) {
+      throw new Error('Selected customer not found.');
+    }
+  }
+
+  if (totals.amountDue > 0 && !customer) {
+    throw new Error(
+      'Select a customer to record unpaid/Udhar balance on this bill.',
+    );
+  }
+
+  const now = new Date().toISOString();
+  const invoiceNumber = `INV-${state.settings.nextInvoiceNumber}`;
+  const invoice: Invoice = {
+    id: generateId('inv'),
+    invoiceNumber,
+    customerId: customer?.id,
+    customerName: customer?.name ?? 'Walk-in Customer',
+    items: invoiceItems,
+    subtotal: totals.subtotal,
+    discount: totals.discount,
+    taxPercent: Math.max(0, input.taxPercent),
+    taxAmount: totals.taxAmount,
+    total: totals.total,
+    amountPaid: totals.amountPaid,
+    amountDue: totals.amountDue,
+    paymentMode: input.paymentMode,
+    status: totals.status,
+    note: input.note?.trim() ?? '',
+    createdAt: now,
+  };
+
+  // Deduct sold quantities from inventory
+  const qtyByProduct = new Map<string, number>();
+  for (const item of invoiceItems) {
+    qtyByProduct.set(
+      item.productId,
+      roundMoney((qtyByProduct.get(item.productId) ?? 0) + item.qty),
+    );
+  }
+
+  const updatedProducts = state.products.map((p) => {
+    const sold = qtyByProduct.get(p.id);
+    if (!sold) return p;
+    return {
+      ...p,
+      stock: roundMoney(p.stock - sold),
+      updatedAt: now,
+    };
+  });
+
+  const updatedTransactions = [...state.debtTransactions];
+  if (totals.amountDue > 0 && customer) {
+    updatedTransactions.unshift({
+      id: generateId('tx'),
+      customerId: customer.id,
+      type: 'credit_sale',
+      amount: totals.amountDue,
+      note: `Due from ${invoiceNumber}`,
+      invoiceId: invoice.id,
+      invoiceNumber,
+      createdAt: now,
+    });
+  }
+
+  const nextState: ShopState = {
+    ...state,
+    settings: {
+      ...state.settings,
+      nextInvoiceNumber: state.settings.nextInvoiceNumber + 1,
+    },
+    products: updatedProducts,
+    invoices: [invoice, ...state.invoices],
+    debtTransactions: updatedTransactions,
+  };
+
+  return { state: nextState, invoice };
+}
+
+export function recordCustomerDebtEntry(
+  state: ShopState,
+  params: {
+    customerId: string;
+    type: 'payment' | 'adjustment_add' | 'adjustment_sub';
+    amount: number;
+    paymentMethod?: PaymentMethod;
+    note: string;
+  },
+): ShopState {
+  const customer = state.customers.find((c) => c.id === params.customerId);
+  if (!customer) {
+    throw new Error('Customer not found.');
+  }
+  const cleanAmount = roundMoney(params.amount);
+  if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+    throw new Error('Amount must be greater than zero.');
+  }
+
+  const tx: DebtTransaction = {
+    id: generateId('tx'),
+    customerId: customer.id,
+    type: params.type,
+    amount: cleanAmount,
+    paymentMethod: params.type === 'payment' ? params.paymentMethod ?? 'Cash' : undefined,
+    note:
+      params.note.trim() ||
+      (params.type === 'payment'
+        ? 'Payment received'
+        : params.type === 'adjustment_add'
+          ? 'Manual credit added'
+          : 'Manual credit waived'),
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    ...state,
+    debtTransactions: [tx, ...state.debtTransactions],
+  };
+}
+
+export function computeInvoiceProfit(invoice: Invoice): number {
+  const cost = invoice.items.reduce(
+    (sum, item) => sum + item.costPrice * item.qty,
+    0,
+  );
+  const netRevenue = invoice.subtotal - invoice.discount;
+  return roundMoney(netRevenue - cost);
+}
+
+export function parseAndValidateBackup(rawJson: string): ShopState {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Invalid JSON file. Please choose a valid ShopLedger backup.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Backup file is empty or malformed.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (
+    !obj.settings ||
+    !Array.isArray(obj.products) ||
+    !Array.isArray(obj.customers) ||
+    !Array.isArray(obj.debtTransactions) ||
+    !Array.isArray(obj.invoices)
+  ) {
+    throw new Error(
+      'Backup file is missing required shop sections (settings, products, customers, debtTransactions, invoices).',
+    );
+  }
+
+  return {
+    version: typeof obj.version === 'number' ? obj.version : STORE_VERSION,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...(obj.settings as Partial<ShopSettings>),
+    },
+    products: obj.products as Product[],
+    customers: obj.customers as Customer[],
+    debtTransactions: obj.debtTransactions as DebtTransaction[],
+    invoices: obj.invoices as Invoice[],
+  };
+}
