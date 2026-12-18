@@ -238,7 +238,10 @@ export function MiniCalculator({ onApplyValue }: MiniCalculatorProps) {
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             Use result:
           </span>
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          <div
+            className="calc-apply-buttons"
+            style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}
+          >
             <button
               type="button"
               className="btn btn-sm"

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calculator,
   Download,
   Edit3,
   Loader2,
@@ -9,6 +10,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { MiniCalculator } from '../components/MiniCalculator';
 import { useShop } from '../store/ShopContext';
@@ -66,6 +68,10 @@ export function InventoryPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [productError, setProductError] = useState<string | null>(null);
+  const [mobileModalTab, setMobileModalTab] = useState<'form' | 'calc'>('form');
+  const [calcAppliedNotice, setCalcAppliedNotice] = useState<string | null>(
+    null,
+  );
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState({
     name: '',
@@ -199,6 +205,8 @@ export function InventoryPage() {
   const openAddModal = () => {
     setEditing(null);
     setProductError(null);
+    setMobileModalTab('form');
+    setCalcAppliedNotice(null);
     setForm({
       name: '',
       sku: '',
@@ -222,6 +230,8 @@ export function InventoryPage() {
   const openEditModal = (product: Product) => {
     setEditing(product);
     setProductError(null);
+    setMobileModalTab('form');
+    setCalcAppliedNotice(null);
     setForm({
       name: product.name,
       sku: product.sku,
@@ -351,7 +361,7 @@ export function InventoryPage() {
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 10, flex: 1, flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', minWidth: 220, flex: 1 }}>
+            <div style={{ position: 'relative', minWidth: 170, flex: '1 1 200px' }}>
               <Search
                 size={15}
                 style={{
@@ -372,7 +382,7 @@ export function InventoryPage() {
             </div>
 
             <select
-              className="select"
+              className="select inv-filter-select"
               style={{ width: 150 }}
               value={categoryFilter}
               onChange={(e) => {
@@ -389,7 +399,7 @@ export function InventoryPage() {
 
             {subCategoriesForFilter.length > 0 && (
               <select
-                className="select"
+                className="select inv-filter-select"
                 style={{ width: 155 }}
                 value={subCategoryFilter}
                 onChange={(e) => setSubCategoryFilter(e.target.value)}
@@ -424,7 +434,10 @@ export function InventoryPage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div
+            className="inv-header-actions"
+            style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
+          >
             <button
               className="btn"
               disabled={filteredProducts.length === 0}
@@ -911,6 +924,38 @@ export function InventoryPage() {
               <h3 className="modal-title">
                 {editing ? 'Edit Product' : 'Add New Product'}
               </h3>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ padding: 6 }}
+                disabled={savingProduct}
+                onClick={() => setModalOpen(false)}
+                aria-label="Close modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-mobile-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileModalTab === 'form'}
+                className={`modal-mobile-tab ${mobileModalTab === 'form' ? 'active' : ''}`}
+                onClick={() => setMobileModalTab('form')}
+              >
+                <PackagePlus size={14} />
+                Product Form
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileModalTab === 'calc'}
+                className={`modal-mobile-tab ${mobileModalTab === 'calc' ? 'active' : ''}`}
+                onClick={() => setMobileModalTab('calc')}
+              >
+                <Calculator size={14} />
+                Calculator
+              </button>
             </div>
             <div className="modal-body">
               {productError && (
@@ -928,8 +973,24 @@ export function InventoryPage() {
                   {productError}
                 </div>
               )}
+              {calcAppliedNotice && (
+                <div
+                  style={{
+                    marginBottom: 10,
+                    padding: '7px 11px',
+                    borderRadius: 8,
+                    background: 'var(--success-soft)',
+                    color: 'var(--success-ink)',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  {calcAppliedNotice}
+                </div>
+              )}
               <div className="product-modal-split">
                 <div
+                  className={`product-form-pane ${mobileModalTab !== 'form' ? 'product-pane-hidden-mobile' : ''}`}
                   style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
                 >
               <div>
@@ -1289,18 +1350,32 @@ export function InventoryPage() {
                 />
               </div>
                 </div>
-                <MiniCalculator
-                  onApplyValue={(target, value) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      costPrice: target === 'cost' ? value : prev.costPrice,
-                      sellingPrice:
-                        target === 'retail' ? value : prev.sellingPrice,
-                      wholesalePrice:
-                        target === 'wholesale' ? value : prev.wholesalePrice,
-                    }))
-                  }
-                />
+                <div
+                  className={`product-calc-pane ${mobileModalTab !== 'calc' ? 'product-pane-hidden-mobile' : ''}`}
+                >
+                  <MiniCalculator
+                    onApplyValue={(target, value) => {
+                      setForm((prev) => ({
+                        ...prev,
+                        costPrice: target === 'cost' ? value : prev.costPrice,
+                        sellingPrice:
+                          target === 'retail' ? value : prev.sellingPrice,
+                        wholesalePrice:
+                          target === 'wholesale' ? value : prev.wholesalePrice,
+                      }));
+                      const label =
+                        target === 'cost'
+                          ? 'Cost Price'
+                          : target === 'retail'
+                            ? 'Retail Price'
+                            : 'Wholesale Price';
+                      setCalcAppliedNotice(
+                        `Applied ${sym}${value} to ${label}`,
+                      );
+                      setMobileModalTab('form');
+                    }}
+                  />
+                </div>
               </div>
             </div>
             <div className="modal-footer">
