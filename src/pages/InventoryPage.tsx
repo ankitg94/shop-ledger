@@ -3,12 +3,14 @@ import {
   AlertTriangle,
   Download,
   Edit3,
+  Loader2,
   Minus,
   PackagePlus,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
+import { MiniCalculator } from '../components/MiniCalculator';
 import { useShop } from '../store/ShopContext';
 import {
   computeProfitMargin,
@@ -62,6 +64,8 @@ export function InventoryPage() {
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [productError, setProductError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState({
     name: '',
@@ -194,6 +198,7 @@ export function InventoryPage() {
 
   const openAddModal = () => {
     setEditing(null);
+    setProductError(null);
     setForm({
       name: '',
       sku: '',
@@ -216,6 +221,7 @@ export function InventoryPage() {
 
   const openEditModal = (product: Product) => {
     setEditing(product);
+    setProductError(null);
     setForm({
       name: product.name,
       sku: product.sku,
@@ -238,26 +244,38 @@ export function InventoryPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
-    await addOrUpdateProduct({
-      id: editing?.id,
-      name: form.name,
-      sku: form.sku,
-      category: form.category,
-      subCategory: form.subCategory || undefined,
-      unit: form.unit,
-      packUnit: form.packUnit || undefined,
-      unitsPerPack: Number(form.unitsPerPack) || undefined,
-      costPrice: Number(form.costPrice) || 0,
-      sellingPrice: Number(form.sellingPrice) || 0,
-      wholesalePrice:
-        form.wholesalePrice.trim() !== ''
-          ? Number(form.wholesalePrice)
-          : undefined,
-      stock: Number(form.stock) || 0,
-      lowStockThreshold: Number(form.lowStockThreshold) || 0,
-    });
-    setModalOpen(false);
+    if (savingProduct || !form.name.trim()) return;
+    setProductError(null);
+    setSavingProduct(true);
+    try {
+      await addOrUpdateProduct({
+        id: editing?.id,
+        name: form.name,
+        sku: form.sku,
+        category: form.category,
+        subCategory: form.subCategory || undefined,
+        unit: form.unit,
+        packUnit: form.packUnit || undefined,
+        unitsPerPack: Number(form.unitsPerPack) || undefined,
+        costPrice: Number(form.costPrice) || 0,
+        sellingPrice: Number(form.sellingPrice) || 0,
+        wholesalePrice:
+          form.wholesalePrice.trim() !== ''
+            ? Number(form.wholesalePrice)
+            : undefined,
+        stock: Number(form.stock) || 0,
+        lowStockThreshold: Number(form.lowStockThreshold) || 0,
+      });
+      setModalOpen(false);
+    } catch (err) {
+      setProductError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to save product. Please try again.'
+      );
+    } finally {
+      setSavingProduct(false);
+    }
   };
 
   const handleRestockSubmit = async (e: React.FormEvent) => {
@@ -878,9 +896,14 @@ export function InventoryPage() {
 
       {/* Add / Edit Product Modal */}
       {modalOpen && (
-        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!savingProduct) setModalOpen(false);
+          }}
+        >
           <form
-            className="modal-card"
+            className="modal-card modal-card-wide"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmit}
           >
@@ -889,10 +912,26 @@ export function InventoryPage() {
                 {editing ? 'Edit Product' : 'Add New Product'}
               </h3>
             </div>
-            <div
-              className="modal-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-            >
+            <div className="modal-body">
+              {productError && (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    background: 'var(--danger-soft, #fee2e2)',
+                    color: 'var(--danger)',
+                    fontSize: 13,
+                    fontWeight: 500,
+                  }}
+                >
+                  {productError}
+                </div>
+              )}
+              <div className="product-modal-split">
+                <div
+                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+                >
               <div>
                 <label className="field-label">Product Name *</label>
                 <input
@@ -1249,20 +1288,63 @@ export function InventoryPage() {
                   }
                 />
               </div>
+                </div>
+                <MiniCalculator
+                  onApplyValue={(target, value) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      costPrice: target === 'cost' ? value : prev.costPrice,
+                      sellingPrice:
+                        target === 'retail' ? value : prev.sellingPrice,
+                      wholesalePrice:
+                        target === 'wholesale' ? value : prev.wholesalePrice,
+                    }))
+                  }
+                />
+              </div>
             </div>
             <div className="modal-footer">
               <button
                 type="button"
                 className="btn"
+                disabled={savingProduct}
                 onClick={() => setModalOpen(false)}
               >
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary">
-                Save Product
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={savingProduct}
+              >
+                {savingProduct && <Loader2 size={14} className="spin" />}
+                {savingProduct ? 'Saving...' : 'Save Product'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {savingProduct && (
+        <div
+          className="saving-blur-overlay"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="saving-loader-card">
+            <Loader2
+              size={30}
+              className="spin"
+              style={{ color: 'var(--primary)' }}
+            />
+            <strong>
+              {editing ? 'Updating product...' : 'Creating product...'}
+            </strong>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Saving to database, please wait
+            </span>
+          </div>
         </div>
       )}
 
