@@ -8,10 +8,12 @@ import {
   createInvoiceAndUpdateState,
   formatPackBreakdown,
   getCustomerBalance,
+  getExpiryStatus,
   getTotalOutstandingDebt,
   parseAndValidateBackup,
   recordCustomerDebtEntry,
   sanitizeProductInput,
+  sortProducts,
 } from './shopLogic';
 
 describe('shopLogic', () => {
@@ -230,5 +232,111 @@ describe('shopLogic', () => {
     expect(invoice.items[0].unitPrice).toBe(880); // 44 * 20
     expect(invoice.items[0].stockQty).toBe(20);
     expect(computeInvoiceProfit(invoice)).toBe(80); // 880 - 40*20
+  });
+
+  it('validates optional MFD/expiry dates and sorts products by date, profit, and expiry', () => {
+    const withDates = sanitizeProductInput({
+      name: 'Curd Cup',
+      sku: 'DRY-2',
+      category: 'Dairy',
+      unit: 'pcs',
+      costPrice: 18,
+      sellingPrice: 25,
+      stock: 10,
+      lowStockThreshold: 2,
+      mfdDate: '2026-12-01',
+      expiryDate: '2026-12-25',
+    });
+    expect(withDates.mfdDate).toBe('2026-12-01');
+    expect(withDates.expiryDate).toBe('2026-12-25');
+
+    const withoutDates = sanitizeProductInput({
+      name: 'Steel Spoon',
+      sku: 'UTN-1',
+      category: 'Utensils',
+      unit: 'pcs',
+      costPrice: 20,
+      sellingPrice: 40,
+      stock: 15,
+      lowStockThreshold: 3,
+      mfdDate: '  ',
+      expiryDate: '',
+    });
+    expect(withoutDates.mfdDate).toBeUndefined();
+    expect(withoutDates.expiryDate).toBeUndefined();
+
+    expect(() =>
+      sanitizeProductInput({
+        name: 'Bad Dates',
+        sku: 'BAD-1',
+        category: 'General',
+        unit: 'pcs',
+        costPrice: 10,
+        sellingPrice: 12,
+        stock: 1,
+        lowStockThreshold: 1,
+        mfdDate: '2026-12-20',
+        expiryDate: '2026-12-10',
+      }),
+    ).toThrow(/Expiry date cannot be earlier/i);
+
+    expect(getExpiryStatus('2026-12-18', '2026-12-19')?.status).toBe('expired');
+    expect(getExpiryStatus('2026-12-25', '2026-12-19')).toEqual({
+      status: 'soon',
+      daysRemaining: 6,
+    });
+    expect(getExpiryStatus('2027-03-01', '2026-12-19')?.status).toBe('ok');
+
+    const items = [
+      {
+        ...withDates,
+        id: 'p_mid',
+        costPrice: 18,
+        sellingPrice: 25, // +7 profit (38.89%)
+        updatedAt: '2026-12-10T10:00:00.000Z',
+        expiryDate: '2026-12-30',
+      },
+      {
+        ...withoutDates,
+        id: 'p_high_profit',
+        costPrice: 20,
+        sellingPrice: 40, // +20 profit (100%)
+        updatedAt: '2026-12-05T10:00:00.000Z',
+      },
+      {
+        ...withDates,
+        id: 'p_newest_loss',
+        costPrice: 50,
+        sellingPrice: 45, // -5 profit (-10%)
+        updatedAt: '2026-12-19T10:00:00.000Z',
+        expiryDate: '2026-12-21',
+      },
+    ];
+
+    expect(sortProducts(items, 'date_desc').map((p) => p.id)).toEqual([
+      'p_newest_loss',
+      'p_mid',
+      'p_high_profit',
+    ]);
+    expect(sortProducts(items, 'date_asc').map((p) => p.id)).toEqual([
+      'p_high_profit',
+      'p_mid',
+      'p_newest_loss',
+    ]);
+    expect(sortProducts(items, 'profit_desc').map((p) => p.id)).toEqual([
+      'p_high_profit',
+      'p_mid',
+      'p_newest_loss',
+    ]);
+    expect(sortProducts(items, 'profit_asc').map((p) => p.id)).toEqual([
+      'p_newest_loss',
+      'p_mid',
+      'p_high_profit',
+    ]);
+    expect(sortProducts(items, 'expiry_asc').map((p) => p.id)).toEqual([
+      'p_newest_loss',
+      'p_mid',
+      'p_high_profit',
+    ]);
   });
 });

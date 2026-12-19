@@ -330,6 +330,91 @@ export interface ProfitMarginInfo {
   status: 'profit' | 'loss' | 'even';
 }
 
+export type ProductSortBy =
+  | 'date_desc'
+  | 'date_asc'
+  | 'profit_desc'
+  | 'profit_asc'
+  | 'profit_pct_desc'
+  | 'expiry_asc'
+  | 'mfd_desc'
+  | 'name_asc';
+
+export interface ExpiryStatusInfo {
+  status: 'expired' | 'soon' | 'ok';
+  daysRemaining: number;
+}
+
+export function getLocalTodayYmd(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getExpiryStatus(
+  expiryDate: string | undefined,
+  todayYmd = getLocalTodayYmd(),
+): ExpiryStatusInfo | null {
+  if (!expiryDate) return null;
+  const expMs = new Date(`${expiryDate}T00:00:00Z`).getTime();
+  const todayMs = new Date(`${todayYmd}T00:00:00Z`).getTime();
+  if (!Number.isFinite(expMs) || !Number.isFinite(todayMs)) return null;
+  const daysRemaining = Math.round((expMs - todayMs) / 86400000);
+  const status: ExpiryStatusInfo['status'] =
+    daysRemaining < 0 ? 'expired' : daysRemaining <= 30 ? 'soon' : 'ok';
+  return { status, daysRemaining };
+}
+
+export function sortProducts(
+  products: Product[],
+  sortBy: ProductSortBy,
+): Product[] {
+  const list = [...products];
+  list.sort((a, b) => {
+    switch (sortBy) {
+      case 'date_desc':
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+      case 'date_asc':
+        return (a.updatedAt || '').localeCompare(b.updatedAt || '');
+      case 'profit_desc':
+        return (
+          roundMoney(b.sellingPrice - b.costPrice) -
+          roundMoney(a.sellingPrice - a.costPrice)
+        );
+      case 'profit_asc':
+        return (
+          roundMoney(a.sellingPrice - a.costPrice) -
+          roundMoney(b.sellingPrice - b.costPrice)
+        );
+      case 'profit_pct_desc': {
+        const aPct = computeProfitMargin(a.costPrice, a.sellingPrice).percent;
+        const bPct = computeProfitMargin(b.costPrice, b.sellingPrice).percent;
+        return (bPct ?? -Infinity) - (aPct ?? -Infinity);
+      }
+      case 'expiry_asc': {
+        if (a.expiryDate && b.expiryDate) {
+          return a.expiryDate.localeCompare(b.expiryDate);
+        }
+        if (a.expiryDate) return -1;
+        if (b.expiryDate) return 1;
+        return a.name.localeCompare(b.name);
+      }
+      case 'mfd_desc': {
+        if (a.mfdDate && b.mfdDate) {
+          return b.mfdDate.localeCompare(a.mfdDate);
+        }
+        if (a.mfdDate) return -1;
+        if (b.mfdDate) return 1;
+        return a.name.localeCompare(b.name);
+      }
+      case 'name_asc':
+        return a.name.localeCompare(b.name);
+    }
+  });
+  return list;
+}
+
 export function computeProfitMargin(
   costPrice: number,
   sellingOrWholesalePrice: number,
@@ -341,6 +426,20 @@ export function computeProfitMargin(
   const status: ProfitMarginInfo['status'] =
     amount > 0 ? 'profit' : amount < 0 ? 'loss' : 'even';
   return { amount, percent, status };
+}
+
+function sanitizeOptionalDate(raw: unknown, label: string): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error(`${label} must be a valid YYYY-MM-DD date.`);
+  }
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+    throw new Error(`${label} is not a valid calendar date.`);
+  }
+  return trimmed;
 }
 
 export function sanitizeProductInput(
@@ -361,6 +460,11 @@ export function sanitizeProductInput(
     Number(rawWholesale) >= 0;
 
   const cleanSubCategory = (input.subCategory ?? '').trim();
+  const mfdDate = sanitizeOptionalDate(input.mfdDate, 'Manufacturing date (MFD)');
+  const expiryDate = sanitizeOptionalDate(input.expiryDate, 'Expiry date');
+  if (mfdDate && expiryDate && expiryDate < mfdDate) {
+    throw new Error('Expiry date cannot be earlier than manufacturing date (MFD).');
+  }
 
   return {
     id: input.id || generateId('prod'),
@@ -381,6 +485,8 @@ export function sanitizeProductInput(
       0,
       roundMoney(Number(input.lowStockThreshold) || 0),
     ),
+    mfdDate,
+    expiryDate,
     updatedAt: new Date().toISOString(),
   };
 }

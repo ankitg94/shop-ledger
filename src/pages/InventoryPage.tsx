@@ -18,9 +18,11 @@ import {
   computeProfitMargin,
   formatCurrency,
   formatPackBreakdown,
+  getExpiryStatus,
   roundMoney,
+  sortProducts,
 } from '../store/shopLogic';
-import type { ProfitMarginInfo } from '../store/shopLogic';
+import type { ProductSortBy, ProfitMarginInfo } from '../store/shopLogic';
 import { Product } from '../types/shop';
 
 function formatMarginBadge(info: ProfitMarginInfo, sym: string): string {
@@ -63,7 +65,10 @@ export function InventoryPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [subCategoryFilter, setSubCategoryFilter] = useState('All');
-  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+  const [stockFilter, setStockFilter] = useState<
+    'all' | 'low' | 'out' | 'expiring'
+  >('all');
+  const [sortBy, setSortBy] = useState<ProductSortBy>('date_desc');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
@@ -86,6 +91,8 @@ export function InventoryPage() {
     wholesalePrice: '',
     stock: '',
     lowStockThreshold: '5',
+    mfdDate: '',
+    expiryDate: '',
   });
 
   // Quick restock modal
@@ -169,7 +176,7 @@ export function InventoryPage() {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.products.filter((p) => {
+    const filtered = state.products.filter((p) => {
       if (categoryFilter !== 'All' && p.category !== categoryFilter) {
         return false;
       }
@@ -186,6 +193,10 @@ export function InventoryPage() {
       ) {
         return false;
       }
+      if (stockFilter === 'expiring') {
+        const expInfo = getExpiryStatus(p.expiryDate);
+        if (!expInfo || expInfo.status === 'ok') return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -194,12 +205,14 @@ export function InventoryPage() {
         (p.subCategory ?? '').toLowerCase().includes(q)
       );
     });
+    return sortProducts(filtered, sortBy);
   }, [
     state.products,
     search,
     categoryFilter,
     subCategoryFilter,
     stockFilter,
+    sortBy,
   ]);
 
   const openAddModal = () => {
@@ -223,6 +236,8 @@ export function InventoryPage() {
       wholesalePrice: '',
       stock: '0',
       lowStockThreshold: '5',
+      mfdDate: '',
+      expiryDate: '',
     });
     setModalOpen(true);
   };
@@ -248,6 +263,8 @@ export function InventoryPage() {
           : '',
       stock: String(product.stock),
       lowStockThreshold: String(product.lowStockThreshold),
+      mfdDate: product.mfdDate ?? '',
+      expiryDate: product.expiryDate ?? '',
     });
     setModalOpen(true);
   };
@@ -255,6 +272,12 @@ export function InventoryPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingProduct || !form.name.trim()) return;
+    if (form.mfdDate && form.expiryDate && form.expiryDate < form.mfdDate) {
+      setProductError(
+        'Expiry date cannot be earlier than manufacturing date (MFD).',
+      );
+      return;
+    }
     setProductError(null);
     setSavingProduct(true);
     try {
@@ -275,6 +298,8 @@ export function InventoryPage() {
             : undefined,
         stock: Number(form.stock) || 0,
         lowStockThreshold: Number(form.lowStockThreshold) || 0,
+        mfdDate: form.mfdDate || undefined,
+        expiryDate: form.expiryDate || undefined,
       });
       setModalOpen(false);
     } catch (err) {
@@ -413,12 +438,30 @@ export function InventoryPage() {
               </select>
             )}
 
-            <div style={{ display: 'flex', gap: 6 }}>
+            <select
+              className="select inv-filter-select"
+              style={{ width: 175 }}
+              aria-label="Sort products by"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as ProductSortBy)}
+            >
+              <option value="date_desc">Sort: Newest Date</option>
+              <option value="date_asc">Sort: Oldest Date</option>
+              <option value="profit_desc">Sort: Highest Profit</option>
+              <option value="profit_pct_desc">Sort: Highest Profit %</option>
+              <option value="profit_asc">Sort: Lowest / Loss</option>
+              <option value="expiry_asc">Sort: Nearest Expiry</option>
+              <option value="mfd_desc">Sort: Latest MFD</option>
+              <option value="name_asc">Sort: Name (A–Z)</option>
+            </select>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {(
                 [
                   ['all', 'All'],
                   ['low', 'Low Stock'],
                   ['out', 'Out'],
+                  ['expiring', 'Expiring / Exp'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -462,7 +505,9 @@ export function InventoryPage() {
           <table className="table inv-table">
             <thead>
               <tr>
-                <th>Product & Category</th>
+                <th>Product</th>
+                <th>Category</th>
+                <th>Dates (MFD / Exp)</th>
                 <th className="num">Prices</th>
                 <th className="num">Profit / Loss</th>
                 <th className="num">Stock</th>
@@ -473,7 +518,7 @@ export function InventoryPage() {
             <tbody>
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="empty-state">
+                  <td colSpan={8} className="empty-state">
                     No inventory items found. Click "Add Product" to create one.
                   </td>
                 </tr>
@@ -493,6 +538,7 @@ export function InventoryPage() {
                   );
                   const costStockVal = roundMoney(positiveStock * p.costPrice);
                   const packInfo = formatPackBreakdown(p);
+                  const expiryInfo = getExpiryStatus(p.expiryDate);
                   const isOut = p.stock <= 0;
                   const isLow = !isOut && p.stock <= p.lowStockThreshold;
                   return (
@@ -503,30 +549,80 @@ export function InventoryPage() {
                         </div>
                         <div
                           style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            flexWrap: 'wrap',
-                            marginTop: 4,
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                            marginTop: 3,
                           }}
                         >
-                          <span
-                            className="badge badge-neutral"
-                            style={{ fontSize: 10.5, padding: '1px 7px' }}
-                          >
-                            {p.category}
-                            {p.subCategory ? ` / ${p.subCategory}` : ''}
-                          </span>
-                          <span
-                            style={{ fontSize: 11, color: 'var(--text-muted)' }}
-                          >
-                            {p.sku ? `${p.sku} · ` : ''}
-                            {p.unit}
-                            {p.packUnit && p.unitsPerPack && p.unitsPerPack > 1
-                              ? ` (1 ${p.packUnit}=${p.unitsPerPack})`
-                              : ''}
-                          </span>
+                          {p.sku ? `${p.sku} · ` : ''}
+                          {p.unit}
+                          {p.packUnit && p.unitsPerPack && p.unitsPerPack > 1
+                            ? ` (1 ${p.packUnit}=${p.unitsPerPack})`
+                            : ''}
+                          {p.updatedAt
+                            ? ` · ${new Date(p.updatedAt).toLocaleDateString()}`
+                            : ''}
                         </div>
+                      </td>
+                      <td>
+                        <span
+                          className="badge badge-neutral"
+                          style={{ fontSize: 11, padding: '2px 8px' }}
+                        >
+                          {p.category}
+                        </span>
+                        {p.subCategory && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                              marginTop: 3,
+                            }}
+                          >
+                            {p.subCategory}
+                          </div>
+                        )}
+                      </td>
+                      <td className="tabular" style={{ fontSize: 11.5 }}>
+                        {!p.mfdDate && !p.expiryDate ? (
+                          <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 3,
+                            }}
+                          >
+                            {p.mfdDate && (
+                              <span style={{ color: 'var(--text-secondary)' }}>
+                                MFD: {p.mfdDate}
+                              </span>
+                            )}
+                            {p.expiryDate && (
+                              <span
+                                className={`badge ${
+                                  expiryInfo?.status === 'expired'
+                                    ? 'badge-danger'
+                                    : expiryInfo?.status === 'soon'
+                                      ? 'badge-warning'
+                                      : 'badge-neutral'
+                                }`}
+                                style={{
+                                  width: 'fit-content',
+                                  fontSize: 10.5,
+                                  padding: '1px 6px',
+                                }}
+                              >
+                                {expiryInfo?.status === 'expired'
+                                  ? `Expired (${p.expiryDate})`
+                                  : expiryInfo?.status === 'soon'
+                                    ? `Exp ${expiryInfo.daysRemaining === 0 ? 'today' : `in ${expiryInfo.daysRemaining}d`} (${p.expiryDate})`
+                                    : `Exp: ${p.expiryDate}`}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="num tabular">
                         <div style={{ fontWeight: 700 }}>
@@ -707,6 +803,7 @@ export function InventoryPage() {
               const retailStockVal = roundMoney(positiveStock * p.sellingPrice);
               const costStockVal = roundMoney(positiveStock * p.costPrice);
               const packInfo = formatPackBreakdown(p);
+              const expiryInfo = getExpiryStatus(p.expiryDate);
               const isOut = p.stock <= 0;
               const isLow = !isOut && p.stock <= p.lowStockThreshold;
 
@@ -745,6 +842,29 @@ export function InventoryPage() {
                             style={{ fontSize: 11, color: 'var(--text-muted)' }}
                           >
                             {p.sku}
+                          </span>
+                        )}
+                        {p.mfdDate && (
+                          <span
+                            style={{ fontSize: 10.5, color: 'var(--text-muted)' }}
+                          >
+                            MFD: {p.mfdDate}
+                          </span>
+                        )}
+                        {p.expiryDate && (
+                          <span
+                            className={`badge ${
+                              expiryInfo?.status === 'expired'
+                                ? 'badge-danger'
+                                : expiryInfo?.status === 'soon'
+                                  ? 'badge-warning'
+                                  : 'badge-neutral'
+                            }`}
+                            style={{ fontSize: 10, padding: '1px 6px' }}
+                          >
+                            {expiryInfo?.status === 'expired'
+                              ? `Expired (${p.expiryDate})`
+                              : `Exp: ${p.expiryDate}`}
                           </span>
                         )}
                       </div>
@@ -1333,6 +1453,51 @@ export function InventoryPage() {
                   <strong>
                     {form.unitsPerPack} {form.unit}
                   </strong>
+                </div>
+              )}
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">
+                    MFD Date <span style={{ fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={form.mfdDate}
+                    onChange={(e) =>
+                      setForm({ ...form, mfdDate: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="field-label">
+                    Expiry Date{' '}
+                    <span style={{ fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    className="input"
+                    min={form.mfdDate || undefined}
+                    value={form.expiryDate}
+                    onChange={(e) =>
+                      setForm({ ...form, expiryDate: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              {(form.mfdDate || form.expiryDate) && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ fontSize: 11.5, padding: '2px 8px' }}
+                    onClick={() =>
+                      setForm({ ...form, mfdDate: '', expiryDate: '' })
+                    }
+                  >
+                    Clear MFD & Expiry dates
+                  </button>
                 </div>
               )}
 

@@ -237,6 +237,8 @@ export function downloadInventoryPdf(
       [
         'SKU',
         'Product',
+        'Category',
+        'MFD / Exp',
         'Cost',
         'Retail / WS',
         'Profit / Loss %',
@@ -262,9 +264,14 @@ export function downloadInventoryPdf(
         p.wholesalePrice !== undefined
           ? `${money(p.sellingPrice, sym)}\nWS: ${money(p.wholesalePrice, sym)}`
           : money(p.sellingPrice, sym);
+      const dateParts: string[] = [];
+      if (p.mfdDate) dateParts.push(`MFD: ${p.mfdDate}`);
+      if (p.expiryDate) dateParts.push(`Exp: ${p.expiryDate}`);
       return [
         p.sku || '-',
-        `${p.name}\n${p.category}${p.subCategory ? ` / ${p.subCategory}` : ''}`,
+        p.name,
+        p.subCategory ? `${p.category}\n(${p.subCategory})` : p.category,
+        dateParts.length > 0 ? dateParts.join('\n') : '-',
         money(p.costPrice, sym),
         priceText,
         `${rInfo.amount > 0 ? '+' : ''}${money(rInfo.amount, sym)}${rPct}`,
@@ -273,14 +280,14 @@ export function downloadInventoryPdf(
         status,
       ];
     }),
-    styles: { fontSize: 8, cellPadding: 2.3 },
+    styles: { fontSize: 7.5, cellPadding: 2 },
     headStyles: { fillColor: [15, 118, 110], textColor: 255 },
     columnStyles: {
-      2: { halign: 'right' },
-      3: { halign: 'right' },
       4: { halign: 'right' },
       5: { halign: 'right' },
       6: { halign: 'right' },
+      7: { halign: 'right' },
+      8: { halign: 'right' },
     },
   });
 

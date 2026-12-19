@@ -27,6 +27,8 @@ export interface Product {
   wholesalePrice?: number;
   stock: number;
   lowStockThreshold: number;
+  mfdDate?: string;
+  expiryDate?: string;
   updatedAt: string;
 }
 

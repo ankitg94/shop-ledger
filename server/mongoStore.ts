@@ -419,6 +419,14 @@ export class MongoShopStore implements ShopStore {
       delete updateDoc.subCategory;
       unsetDoc.subCategory = 1;
     }
+    if (!clean.mfdDate) {
+      delete updateDoc.mfdDate;
+      unsetDoc.mfdDate = 1;
+    }
+    if (!clean.expiryDate) {
+      delete updateDoc.expiryDate;
+      unsetDoc.expiryDate = 1;
+    }
 
     await this.products.updateOne(
       { id: clean.id },
