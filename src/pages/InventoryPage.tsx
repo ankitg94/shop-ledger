@@ -38,9 +38,9 @@ import { Product } from '../types/shop';
 
 function formatPercentOnly(info: ProfitMarginInfo): string {
   if (info.percent === null) return 'Cost ₹0 (N/A)';
-  if (info.status === 'profit') return `Profit +${info.percent}%`;
-  if (info.status === 'loss') return `Loss ${info.percent}%`;
-  return 'Even 0%';
+  if (info.status === 'profit') return `+${info.percent}%`;
+  if (info.status === 'loss') return `-${Math.abs(info.percent)}%`;
+  return '0%';
 }
 
 function getCategoryToneClass(category: string): string {
@@ -406,8 +406,8 @@ export function InventoryPage() {
       retail:
         form.sellingPrice.trim() !== ''
           ? String(
-              computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
-            )
+            computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
+          )
           : '',
     });
   };
@@ -468,9 +468,9 @@ export function InventoryPage() {
     const rawQty = Number(restockQty) || 0;
     const multiplier =
       restockByPack &&
-      restockTarget.packUnit &&
-      restockTarget.unitsPerPack &&
-      restockTarget.unitsPerPack > 1
+        restockTarget.packUnit &&
+        restockTarget.unitsPerPack &&
+        restockTarget.unitsPerPack > 1
         ? restockTarget.unitsPerPack
         : 1;
     const delta = roundMoney(rawQty * multiplier);
@@ -674,9 +674,8 @@ export function InventoryPage() {
               ).map(([key, label]) => (
                 <button
                   key={key}
-                  className={`btn btn-sm ${
-                    stockFilter === key ? 'btn-primary' : ''
-                  }`}
+                  className={`btn btn-sm ${stockFilter === key ? 'btn-primary' : ''
+                    }`}
                   onClick={() => setStockFilter(key)}
                 >
                   {label}
@@ -792,13 +791,12 @@ export function InventoryPage() {
                 )}
                 {p.expiryDate && (
                   <span
-                    className={`badge ${
-                      expiryInfo?.status === 'expired'
+                    className={`badge ${expiryInfo?.status === 'expired'
                         ? 'badge-danger'
                         : expiryInfo?.status === 'soon'
                           ? 'badge-warning'
                           : 'badge-neutral'
-                    }`}
+                      }`}
                     style={{
                       width: 'fit-content',
                       fontSize: 10.5,
@@ -913,9 +911,9 @@ export function InventoryPage() {
                     ? (p.wholesalePackPrice ??
                       (p.wholesalePrice !== undefined
                         ? computePackRateFromUnit(
-                            p.wholesalePrice,
-                            p.unitsPerPack!,
-                          )
+                          p.wholesalePrice,
+                          p.unitsPerPack!,
+                        )
                         : undefined))
                     : p.wholesalePrice;
                   const packCost = hasPack
@@ -950,7 +948,7 @@ export function InventoryPage() {
                       </div>
 
                       <div className="inv-more-item">
-                        <span className="inv-more-label">Profit / Loss %</span>
+                        <span className="inv-more-label">Margin % (+ / -)</span>
                         <div
                           style={{
                             display: 'flex',
@@ -967,13 +965,12 @@ export function InventoryPage() {
                               Retail ({p.unit}):
                             </span>
                             <span
-                              className={`badge ${
-                                d.retailMargin.status === 'loss'
+                              className={`badge ${d.retailMargin.status === 'loss'
                                   ? 'badge-danger'
                                   : d.retailMargin.status === 'profit'
                                     ? 'badge-success'
                                     : 'badge-neutral'
-                              }`}
+                                }`}
                             >
                               {formatPercentOnly(d.retailMargin)}
                             </span>
@@ -987,13 +984,12 @@ export function InventoryPage() {
                                 Wholesale ({hasPack ? p.packUnit : p.unit}):
                               </span>
                               <span
-                                className={`badge ${
-                                  wsMargin.status === 'loss'
+                                className={`badge ${wsMargin.status === 'loss'
                                     ? 'badge-danger'
                                     : wsMargin.status === 'profit'
                                       ? 'badge-success'
                                       : 'badge-neutral'
-                                }`}
+                                  }`}
                               >
                                 {formatPercentOnly(wsMargin)}
                               </span>
@@ -1156,13 +1152,12 @@ export function InventoryPage() {
                             </td>
                             <td className="num">
                               <span
-                                className={`badge tabular ${
-                                  d.isOut
+                                className={`badge tabular ${d.isOut
                                     ? 'badge-danger'
                                     : d.isLow
                                       ? 'badge-warning'
                                       : 'badge-success'
-                                }`}
+                                  }`}
                               >
                                 {(d.isOut || d.isLow) && (
                                   <AlertTriangle size={11} />
@@ -1217,13 +1212,12 @@ export function InventoryPage() {
                           </div>
                         </div>
                         <span
-                          className={`badge tabular ${
-                            d.isOut
+                          className={`badge tabular ${d.isOut
                               ? 'badge-danger'
                               : d.isLow
                                 ? 'badge-warning'
                                 : 'badge-success'
-                          }`}
+                            }`}
                         >
                           {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
                           {p.stock} {p.unit}
@@ -1323,13 +1317,12 @@ export function InventoryPage() {
                         </div>
                       </div>
                       <span
-                        className={`badge tabular ${
-                          d.isOut
+                        className={`badge tabular ${d.isOut
                             ? 'badge-danger'
                             : d.isLow
                               ? 'badge-warning'
                               : 'badge-success'
-                        }`}
+                          }`}
                       >
                         {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
                         {p.stock} {p.unit}
@@ -1463,499 +1456,495 @@ export function InventoryPage() {
                   className={`product-form-pane ${mobileModalTab !== 'form' ? 'product-pane-hidden-mobile' : ''}`}
                   style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
                 >
-              <div>
-                <label className="field-label">Product Name *</label>
-                <input
-                  className="input"
-                  required
-                  autoFocus
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Basmati Rice (5 kg)"
-                />
-              </div>
-
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">SKU / Barcode</label>
-                  <input
-                    className="input"
-                    value={form.sku}
-                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                    placeholder="e.g. GRC-101"
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Category *</label>
-                  <input
-                    className="input"
-                    list="inventory-category-list"
-                    required
-                    value={form.category}
-                    onChange={(e) =>
-                      setForm({ ...form, category: e.target.value })
-                    }
-                    placeholder="e.g. Dal, Groceries"
-                  />
-                  <datalist id="inventory-category-list">
-                    {existingCategories.map((cat) => (
-                      <option key={cat} value={cat} />
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-
-              {existingCategories.length > 0 && (
-                <div>
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      color: 'var(--text-muted)',
-                      marginBottom: 5,
-                    }}
-                  >
-                    Already listed categories (tap to select):
+                  <div>
+                    <label className="field-label">Product Name *</label>
+                    <input
+                      className="input"
+                      required
+                      autoFocus
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="e.g. Basmati Rice (5 kg)"
+                    />
                   </div>
-                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                    {existingCategories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={`btn btn-sm ${
-                          form.category.trim().toLowerCase() ===
-                          cat.toLowerCase()
-                            ? 'btn-primary'
-                            : ''
-                        }`}
-                        style={{ padding: '3px 9px', fontSize: 11.5 }}
-                        onClick={() => setForm({ ...form, category: cat })}
+
+                  <div className="form-grid">
+                    <div>
+                      <label className="field-label">SKU / Barcode</label>
+                      <input
+                        className="input"
+                        value={form.sku}
+                        onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                        placeholder="e.g. GRC-101"
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label">Category *</label>
+                      <input
+                        className="input"
+                        list="inventory-category-list"
+                        required
+                        value={form.category}
+                        onChange={(e) =>
+                          setForm({ ...form, category: e.target.value })
+                        }
+                        placeholder="e.g. Dal, Groceries"
+                      />
+                      <datalist id="inventory-category-list">
+                        {existingCategories.map((cat) => (
+                          <option key={cat} value={cat} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  {existingCategories.length > 0 && (
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--text-muted)',
+                          marginBottom: 5,
+                        }}
                       >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                        Already listed categories (tap to select):
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                        {existingCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`btn btn-sm ${form.category.trim().toLowerCase() ===
+                                cat.toLowerCase()
+                                ? 'btn-primary'
+                                : ''
+                              }`}
+                            style={{ padding: '3px 9px', fontSize: 11.5 }}
+                            onClick={() => setForm({ ...form, category: cat })}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-              <div>
-                <label className="field-label">
-                  Sub-Category (optional — e.g. Arhar Dal under Dal)
-                </label>
-                <input
-                  className="input"
-                  list="inventory-subcategory-list"
-                  value={form.subCategory}
-                  onChange={(e) =>
-                    setForm({ ...form, subCategory: e.target.value })
-                  }
-                  placeholder="e.g. Arhar Dal"
-                />
-                <datalist id="inventory-subcategory-list">
-                  {modalSubCategories.map((sub) => (
-                    <option key={sub} value={sub} />
-                  ))}
-                </datalist>
-                {modalSubCategories.length > 0 && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 5,
-                      flexWrap: 'wrap',
-                      marginTop: 6,
-                    }}
-                  >
-                    {modalSubCategories.map((sub) => (
-                      <button
-                        key={sub}
-                        type="button"
-                        className={`btn btn-sm ${
-                          form.subCategory.trim().toLowerCase() ===
-                          sub.toLowerCase()
-                            ? 'btn-primary'
-                            : ''
-                        }`}
-                        style={{ padding: '2px 8px', fontSize: 11.5 }}
-                        onClick={() => setForm({ ...form, subCategory: sub })}
-                      >
-                        {sub}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {productsInSameCategory.length > 0 && (
-                <div
-                  style={{
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 7,
-                    padding: '8px 10px',
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <strong>
-                    Already in &ldquo;{form.category.trim()}&rdquo; (
-                    {productsInSameCategory.length}):
-                  </strong>{' '}
-                  {productsInSameCategory
-                    .slice(0, 6)
-                    .map((p) =>
-                      p.subCategory ? `${p.name} (${p.subCategory})` : p.name,
-                    )
-                    .join(', ')}
-                  {productsInSameCategory.length > 6 ? '…' : ''}
-                </div>
-              )}
-
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">Current Stock Qty</label>
-                  <input
-                    type="number"
-                    step="any"
-                    className="input tabular"
-                    value={form.stock}
-                    onChange={(e) =>
-                      setForm({ ...form, stock: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Single Unit</label>
-                  <select
-                    className="select"
-                    value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                  >
-                    {UNIT_OPTIONS.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">
-                    Bulk Pack (Bori / Peti / Box)
-                  </label>
-                  <select
-                    className="select"
-                    value={form.packUnit}
-                    onChange={(e) => {
-                      const nextPack = e.target.value;
-                      setForm((prev) => ({
-                        ...prev,
-                        packUnit: nextPack,
-                        unitsPerPack:
-                          nextPack && !prev.unitsPerPack
-                            ? '20'
-                            : !nextPack
-                              ? ''
-                              : prev.unitsPerPack,
-                      }));
-                      if (nextPack && !form.unitsPerPack) {
-                        handleUnitsPerPackChange('20');
-                      } else if (!nextPack) {
-                        setPackRateDraft({
-                          cost: '',
-                          retail: '',
-                        });
+                  <div>
+                    <label className="field-label">
+                      Sub-Category (optional — e.g. Arhar Dal under Dal)
+                    </label>
+                    <input
+                      className="input"
+                      list="inventory-subcategory-list"
+                      value={form.subCategory}
+                      onChange={(e) =>
+                        setForm({ ...form, subCategory: e.target.value })
                       }
-                    }}
-                  >
-                    {PACK_UNIT_OPTIONS.map((u) => (
-                      <option key={u || 'none'} value={u}>
-                        {u || 'None (single unit only)'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">
-                    {form.unit} per {form.packUnit || 'Bori / Peti'}
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    disabled={!form.packUnit}
-                    className="input tabular"
-                    value={form.unitsPerPack}
-                    onChange={(e) => handleUnitsPerPackChange(e.target.value)}
-                    placeholder="e.g. 20 or 25"
-                  />
-                </div>
-              </div>
+                      placeholder="e.g. Arhar Dal"
+                    />
+                    <datalist id="inventory-subcategory-list">
+                      {modalSubCategories.map((sub) => (
+                        <option key={sub} value={sub} />
+                      ))}
+                    </datalist>
+                    {modalSubCategories.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 5,
+                          flexWrap: 'wrap',
+                          marginTop: 6,
+                        }}
+                      >
+                        {modalSubCategories.map((sub) => (
+                          <button
+                            key={sub}
+                            type="button"
+                            className={`btn btn-sm ${form.subCategory.trim().toLowerCase() ===
+                                sub.toLowerCase()
+                                ? 'btn-primary'
+                                : ''
+                              }`}
+                            style={{ padding: '2px 8px', fontSize: 11.5 }}
+                            onClick={() => setForm({ ...form, subCategory: sub })}
+                          >
+                            {sub}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-              {form.packUnit && Number(form.unitsPerPack) > 1 && (
-                <div className="inv-pack-rate-box">
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span
+                  {productsInSameCategory.length > 0 && (
+                    <div
                       style={{
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 7,
+                        padding: '8px 10px',
                         fontSize: 12,
-                        fontWeight: 700,
-                        color: 'var(--primary-ink)',
+                        color: 'var(--text-secondary)',
                       }}
                     >
-                      Quick {form.packUnit.toUpperCase()} Rate Calculator (1{' '}
-                      {form.packUnit} = {form.unitsPerPack} {form.unit})
-                    </span>
-                    <span style={{ fontSize: 11, color: 'var(--primary-ink)' }}>
-                      Auto-calculates per-{form.unit} price below
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns:
-                        'repeat(auto-fit, minmax(140px, 1fr))',
-                      gap: 8,
-                    }}
-                  >
+                      <strong>
+                        Already in &ldquo;{form.category.trim()}&rdquo; (
+                        {productsInSameCategory.length}):
+                      </strong>{' '}
+                      {productsInSameCategory
+                        .slice(0, 6)
+                        .map((p) =>
+                          p.subCategory ? `${p.name} (${p.subCategory})` : p.name,
+                        )
+                        .join(', ')}
+                      {productsInSameCategory.length > 6 ? '…' : ''}
+                    </div>
+                  )}
+
+                  <div className="form-grid">
                     <div>
-                      <label
-                        className="field-label"
-                        style={{ color: 'var(--primary-ink)' }}
-                      >
-                        Cost / {form.packUnit} ({sym})
-                      </label>
+                      <label className="field-label">Current Stock Qty</label>
                       <input
                         type="number"
-                        min="0"
                         step="any"
                         className="input tabular"
-                        value={packRateDraft.cost}
+                        value={form.stock}
                         onChange={(e) =>
-                          handlePackRateChange('cost', e.target.value)
+                          setForm({ ...form, stock: e.target.value })
                         }
-                        placeholder="e.g. 1200"
                       />
                     </div>
                     <div>
-                      <label
-                        className="field-label"
-                        style={{ color: 'var(--primary-ink)' }}
+                      <label className="field-label">Single Unit</label>
+                      <select
+                        className="select"
+                        value={form.unit}
+                        onChange={(e) => setForm({ ...form, unit: e.target.value })}
                       >
-                        Retail / {form.packUnit} ({sym})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        className="input tabular"
-                        value={packRateDraft.retail}
-                        onChange={(e) =>
-                          handlePackRateChange('retail', e.target.value)
-                        }
-                        placeholder="e.g. 1400"
-                      />
+                        {UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
-                </div>
-              )}
 
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">
-                    Cost Price / {form.unit} ({sym})
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    className="input tabular"
-                    value={form.costPrice}
-                    onChange={(e) =>
-                      handleUnitPriceChange('costPrice', e.target.value)
-                    }
-                    placeholder="0"
-                  />
-                </div>
-                <div>
-                  <label className="field-label">
-                    Retail Price / {form.unit} ({sym}) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    required
-                    className="input tabular"
-                    value={form.sellingPrice}
-                    onChange={(e) =>
-                      handleUnitPriceChange('sellingPrice', e.target.value)
-                    }
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-
-              {(() => {
-                const perPack = Number(form.unitsPerPack) || 0;
-                const hasPack = Boolean(form.packUnit) && perPack > 1;
-                const cost = Number(form.costPrice) || 0;
-                const retail = Number(form.sellingPrice) || 0;
-                const rInfo = computeProfitMargin(cost, retail);
-
-                const packCost = hasPack
-                  ? computePackRateFromUnit(cost, perPack)
-                  : cost;
-                const hasWs = form.wholesalePrice.trim() !== '';
-                const wsVal = hasWs ? Number(form.wholesalePrice) || 0 : null;
-                const wInfo =
-                  wsVal !== null ? computeProfitMargin(packCost, wsVal) : null;
-
-                return (
-                  <>
+                  <div className="form-grid">
                     <div>
                       <label className="field-label">
-                        Wholesale Price / {hasPack ? form.packUnit : form.unit}{' '}
-                        ({sym}, optional)
+                        Bulk Pack (Bori / Peti / Box)
+                      </label>
+                      <select
+                        className="select"
+                        value={form.packUnit}
+                        onChange={(e) => {
+                          const nextPack = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            packUnit: nextPack,
+                            unitsPerPack:
+                              nextPack && !prev.unitsPerPack
+                                ? '20'
+                                : !nextPack
+                                  ? ''
+                                  : prev.unitsPerPack,
+                          }));
+                          if (nextPack && !form.unitsPerPack) {
+                            handleUnitsPerPackChange('20');
+                          } else if (!nextPack) {
+                            setPackRateDraft({
+                              cost: '',
+                              retail: '',
+                            });
+                          }
+                        }}
+                      >
+                        {PACK_UNIT_OPTIONS.map((u) => (
+                          <option key={u || 'none'} value={u}>
+                            {u || 'None (single unit only)'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">
+                        {form.unit} per {form.packUnit || 'Bori / Peti'}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        disabled={!form.packUnit}
+                        className="input tabular"
+                        value={form.unitsPerPack}
+                        onChange={(e) => handleUnitsPerPackChange(e.target.value)}
+                        placeholder="e.g. 20 or 25"
+                      />
+                    </div>
+                  </div>
+
+                  {form.packUnit && Number(form.unitsPerPack) > 1 && (
+                    <div className="inv-pack-rate-box">
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: 'var(--primary-ink)',
+                          }}
+                        >
+                          Quick {form.packUnit.toUpperCase()} Rate Calculator (1{' '}
+                          {form.packUnit} = {form.unitsPerPack} {form.unit})
+                        </span>
+                        <span style={{ fontSize: 11, color: 'var(--primary-ink)' }}>
+                          Auto-calculates per-{form.unit} price below
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns:
+                            'repeat(auto-fit, minmax(140px, 1fr))',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <label
+                            className="field-label"
+                            style={{ color: 'var(--primary-ink)' }}
+                          >
+                            Cost / {form.packUnit} ({sym})
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="input tabular"
+                            value={packRateDraft.cost}
+                            onChange={(e) =>
+                              handlePackRateChange('cost', e.target.value)
+                            }
+                            placeholder="e.g. 1200"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            className="field-label"
+                            style={{ color: 'var(--primary-ink)' }}
+                          >
+                            Retail / {form.packUnit} ({sym})
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="input tabular"
+                            value={packRateDraft.retail}
+                            onChange={(e) =>
+                              handlePackRateChange('retail', e.target.value)
+                            }
+                            placeholder="e.g. 1400"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="form-grid">
+                    <div>
+                      <label className="field-label">
+                        Cost Price / {form.unit} ({sym})
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
                         className="input tabular"
-                        value={form.wholesalePrice}
+                        value={form.costPrice}
                         onChange={(e) =>
-                          handleUnitPriceChange(
-                            'wholesalePrice',
-                            e.target.value,
-                          )
+                          handleUnitPriceChange('costPrice', e.target.value)
                         }
-                        placeholder={
-                          hasPack
-                            ? `Rate per 1 ${form.packUnit} (${perPack} ${form.unit})`
-                            : 'Leave blank if none'
+                        placeholder="0"
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label">
+                        Retail Price / {form.unit} ({sym}) *
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        required
+                        className="input tabular"
+                        value={form.sellingPrice}
+                        onChange={(e) =>
+                          handleUnitPriceChange('sellingPrice', e.target.value)
+                        }
+                        placeholder="0"
+                      />
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const perPack = Number(form.unitsPerPack) || 0;
+                    const hasPack = Boolean(form.packUnit) && perPack > 1;
+                    const cost = Number(form.costPrice) || 0;
+                    const retail = Number(form.sellingPrice) || 0;
+                    const rInfo = computeProfitMargin(cost, retail);
+
+                    const packCost = hasPack
+                      ? computePackRateFromUnit(cost, perPack)
+                      : cost;
+                    const hasWs = form.wholesalePrice.trim() !== '';
+                    const wsVal = hasWs ? Number(form.wholesalePrice) || 0 : null;
+                    const wInfo =
+                      wsVal !== null ? computeProfitMargin(packCost, wsVal) : null;
+
+                    return (
+                      <>
+                        <div>
+                          <label className="field-label">
+                            Wholesale Price / {hasPack ? form.packUnit : form.unit}{' '}
+                            ({sym}, optional)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="input tabular"
+                            value={form.wholesalePrice}
+                            onChange={(e) =>
+                              handleUnitPriceChange(
+                                'wholesalePrice',
+                                e.target.value,
+                              )
+                            }
+                            placeholder={
+                              hasPack
+                                ? `Rate per 1 ${form.packUnit} (${perPack} ${form.unit})`
+                                : 'Leave blank if none'
+                            }
+                          />
+                        </div>
+
+                        <div className="inv-profit-compare tabular">
+                          <div className="inv-profit-col">
+                            <span className="inv-more-label">
+                              Retail (+ / -) % (Per {form.unit})
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              <span
+                                className={`badge ${rInfo.status === 'loss'
+                                    ? 'badge-danger'
+                                    : rInfo.status === 'profit'
+                                      ? 'badge-success'
+                                      : 'badge-neutral'
+                                  }`}
+                              >
+                                {formatPercentOnly(rInfo)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="inv-profit-col">
+                            <span
+                              className="inv-more-label"
+                              style={{
+                                color: hasPack ? 'var(--primary-ink)' : undefined,
+                              }}
+                            >
+                              Wholesale (+ / -) % (Per{' '}
+                              {hasPack ? form.packUnit : form.unit})
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              {wInfo ? (
+                                <span
+                                  className={`badge ${wInfo.status === 'loss'
+                                      ? 'badge-danger'
+                                      : wInfo.status === 'profit'
+                                        ? 'badge-success'
+                                        : 'badge-neutral'
+                                    }`}
+                                >
+                                  {formatPercentOnly(wInfo)}
+                                </span>
+                              ) : (
+                                <span className="inv-inline-meta">Not entered</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  <div className="form-grid">
+                    <div>
+                      <label className="field-label">
+                        MFD Date <span style={{ fontWeight: 400 }}>(optional)</span>
+                      </label>
+                      <input
+                        type="date"
+                        className="input"
+                        value={form.mfdDate}
+                        onChange={(e) =>
+                          setForm({ ...form, mfdDate: e.target.value })
                         }
                       />
                     </div>
-
-                    <div className="inv-profit-compare tabular">
-                      <div className="inv-profit-col">
-                        <span className="inv-more-label">
-                          Retail Profit / Loss % (Per {form.unit})
-                        </span>
-                        <div style={{ marginTop: 2 }}>
-                          <span
-                            className={`badge ${
-                              rInfo.status === 'loss'
-                                ? 'badge-danger'
-                                : rInfo.status === 'profit'
-                                  ? 'badge-success'
-                                  : 'badge-neutral'
-                            }`}
-                          >
-                            {formatPercentOnly(rInfo)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="inv-profit-col">
-                        <span
-                          className="inv-more-label"
-                          style={{
-                            color: hasPack ? 'var(--primary-ink)' : undefined,
-                          }}
-                        >
-                          Wholesale Profit / Loss % (Per{' '}
-                          {hasPack ? form.packUnit : form.unit})
-                        </span>
-                        <div style={{ marginTop: 2 }}>
-                          {wInfo ? (
-                            <span
-                              className={`badge ${
-                                wInfo.status === 'loss'
-                                  ? 'badge-danger'
-                                  : wInfo.status === 'profit'
-                                    ? 'badge-success'
-                                    : 'badge-neutral'
-                              }`}
-                            >
-                              {formatPercentOnly(wInfo)}
-                            </span>
-                          ) : (
-                            <span className="inv-inline-meta">Not entered</span>
-                          )}
-                        </div>
-                      </div>
+                    <div>
+                      <label className="field-label">
+                        Expiry Date{' '}
+                        <span style={{ fontWeight: 400 }}>(optional)</span>
+                      </label>
+                      <input
+                        type="date"
+                        className="input"
+                        min={form.mfdDate || undefined}
+                        value={form.expiryDate}
+                        onChange={(e) =>
+                          setForm({ ...form, expiryDate: e.target.value })
+                        }
+                      />
                     </div>
-                  </>
-                );
-              })()}
+                  </div>
+                  {(form.mfdDate || form.expiryDate) && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        style={{ fontSize: 11.5, padding: '2px 8px' }}
+                        onClick={() =>
+                          setForm({ ...form, mfdDate: '', expiryDate: '' })
+                        }
+                      >
+                        Clear MFD & Expiry dates
+                      </button>
+                    </div>
+                  )}
 
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">
-                    MFD Date <span style={{ fontWeight: 400 }}>(optional)</span>
-                  </label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={form.mfdDate}
-                    onChange={(e) =>
-                      setForm({ ...form, mfdDate: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="field-label">
-                    Expiry Date{' '}
-                    <span style={{ fontWeight: 400 }}>(optional)</span>
-                  </label>
-                  <input
-                    type="date"
-                    className="input"
-                    min={form.mfdDate || undefined}
-                    value={form.expiryDate}
-                    onChange={(e) =>
-                      setForm({ ...form, expiryDate: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-              {(form.mfdDate || form.expiryDate) && (
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    style={{ fontSize: 11.5, padding: '2px 8px' }}
-                    onClick={() =>
-                      setForm({ ...form, mfdDate: '', expiryDate: '' })
-                    }
-                  >
-                    Clear MFD & Expiry dates
-                  </button>
-                </div>
-              )}
-
-              <div>
-                <label className="field-label">Low Stock Alert Threshold</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  className="input tabular"
-                  value={form.lowStockThreshold}
-                  onChange={(e) =>
-                    setForm({ ...form, lowStockThreshold: e.target.value })
-                  }
-                />
-              </div>
+                  <div>
+                    <label className="field-label">Low Stock Alert Threshold</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      className="input tabular"
+                      value={form.lowStockThreshold}
+                      onChange={(e) =>
+                        setForm({ ...form, lowStockThreshold: e.target.value })
+                      }
+                    />
+                  </div>
                 </div>
                 <div
                   className={`product-calc-pane ${mobileModalTab !== 'calc' ? 'product-pane-hidden-mobile' : ''}`}
@@ -2065,18 +2054,16 @@ export function InventoryPage() {
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
-                      className={`btn btn-sm ${
-                        !restockByPack ? 'btn-primary' : ''
-                      }`}
+                      className={`btn btn-sm ${!restockByPack ? 'btn-primary' : ''
+                        }`}
                       onClick={() => setRestockByPack(false)}
                     >
                       In {restockTarget.unit}
                     </button>
                     <button
                       type="button"
-                      className={`btn btn-sm ${
-                        restockByPack ? 'btn-primary' : ''
-                      }`}
+                      className={`btn btn-sm ${restockByPack ? 'btn-primary' : ''
+                        }`}
                       onClick={() => setRestockByPack(true)}
                     >
                       In {restockTarget.packUnit} (×{restockTarget.unitsPerPack}{' '}
