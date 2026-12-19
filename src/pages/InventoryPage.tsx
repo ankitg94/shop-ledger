@@ -36,11 +36,11 @@ import {
 import type { ProductSortBy, ProfitMarginInfo } from '../store/shopLogic';
 import { Product } from '../types/shop';
 
-function formatMarginBadge(info: ProfitMarginInfo, sym: string): string {
-  const sign = info.amount > 0 ? '+' : '';
-  const pct =
-    info.percent !== null ? ` (${info.percent > 0 ? '+' : ''}${info.percent}%)` : '';
-  return `${sign}${formatCurrency(info.amount, sym)}${pct}`;
+function formatPercentOnly(info: ProfitMarginInfo): string {
+  if (info.percent === null) return 'Cost ₹0 (N/A)';
+  if (info.status === 'profit') return `Profit +${info.percent}%`;
+  if (info.status === 'loss') return `Loss ${info.percent}%`;
+  return 'Even 0%';
 }
 
 function getCategoryToneClass(category: string): string {
@@ -161,7 +161,6 @@ export function InventoryPage() {
   const [packRateDraft, setPackRateDraft] = useState({
     cost: '',
     retail: '',
-    wholesale: '',
   });
 
   // Quick restock modal
@@ -308,7 +307,7 @@ export function InventoryPage() {
       mfdDate: '',
       expiryDate: '',
     });
-    setPackRateDraft({ cost: '', retail: '', wholesale: '' });
+    setPackRateDraft({ cost: '', retail: '' });
     setModalOpen(true);
   };
 
@@ -322,6 +321,15 @@ export function InventoryPage() {
       typeof product.unitsPerPack === 'number' &&
       product.unitsPerPack > 1;
     const perPack = hasPack ? product.unitsPerPack! : 0;
+    const initialWholesale = hasPack
+      ? product.wholesalePackPrice !== undefined
+        ? String(product.wholesalePackPrice)
+        : product.wholesalePrice !== undefined
+          ? String(computePackRateFromUnit(product.wholesalePrice, perPack))
+          : ''
+      : product.wholesalePrice !== undefined
+        ? String(product.wholesalePrice)
+        : '';
     setForm({
       name: product.name,
       sku: product.sku,
@@ -332,10 +340,7 @@ export function InventoryPage() {
       unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
       costPrice: String(product.costPrice),
       sellingPrice: String(product.sellingPrice),
-      wholesalePrice:
-        product.wholesalePrice !== undefined
-          ? String(product.wholesalePrice)
-          : '',
+      wholesalePrice: initialWholesale,
       stock: String(product.stock),
       lowStockThreshold: String(product.lowStockThreshold),
       mfdDate: product.mfdDate ?? '',
@@ -348,10 +353,6 @@ export function InventoryPage() {
       retail: hasPack
         ? String(computePackRateFromUnit(product.sellingPrice, perPack))
         : '',
-      wholesale:
-        hasPack && product.wholesalePrice !== undefined
-          ? String(computePackRateFromUnit(product.wholesalePrice, perPack))
-          : '',
     });
     setModalOpen(true);
   };
@@ -361,13 +362,9 @@ export function InventoryPage() {
     raw: string,
   ) => {
     setForm((prev) => ({ ...prev, [field]: raw }));
+    if (field === 'wholesalePrice') return;
     const perPack = Number(form.unitsPerPack) || 0;
-    const draftKey =
-      field === 'costPrice'
-        ? 'cost'
-        : field === 'sellingPrice'
-          ? 'retail'
-          : 'wholesale';
+    const draftKey = field === 'costPrice' ? 'cost' : 'retail';
     setPackRateDraft((prev) => ({
       ...prev,
       [draftKey]:
@@ -377,19 +374,11 @@ export function InventoryPage() {
     }));
   };
 
-  const handlePackRateChange = (
-    field: 'cost' | 'retail' | 'wholesale',
-    raw: string,
-  ) => {
+  const handlePackRateChange = (field: 'cost' | 'retail', raw: string) => {
     setPackRateDraft((prev) => ({ ...prev, [field]: raw }));
     const perPack = Number(form.unitsPerPack) || 0;
     if (perPack <= 1) return;
-    const unitField =
-      field === 'cost'
-        ? 'costPrice'
-        : field === 'retail'
-          ? 'sellingPrice'
-          : 'wholesalePrice';
+    const unitField = field === 'cost' ? 'costPrice' : 'sellingPrice';
     if (raw.trim() === '') {
       setForm((prev) => ({ ...prev, [unitField]: '' }));
       return;
@@ -406,7 +395,7 @@ export function InventoryPage() {
     setForm((prev) => ({ ...prev, unitsPerPack: raw }));
     const perPack = Number(raw) || 0;
     if (perPack <= 1) {
-      setPackRateDraft({ cost: '', retail: '', wholesale: '' });
+      setPackRateDraft({ cost: '', retail: '' });
       return;
     }
     setPackRateDraft({
@@ -418,15 +407,6 @@ export function InventoryPage() {
         form.sellingPrice.trim() !== ''
           ? String(
               computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
-            )
-          : '',
-      wholesale:
-        form.wholesalePrice.trim() !== ''
-          ? String(
-              computePackRateFromUnit(
-                Number(form.wholesalePrice) || 0,
-                perPack,
-              ),
             )
           : '',
     });
@@ -444,6 +424,10 @@ export function InventoryPage() {
     setProductError(null);
     setSavingProduct(true);
     try {
+      const perPack = Number(form.unitsPerPack) || 0;
+      const hasPack = Boolean(form.packUnit) && perPack > 1;
+      const hasWs = form.wholesalePrice.trim() !== '';
+      const wsInputNum = hasWs ? Number(form.wholesalePrice) || 0 : undefined;
       await addOrUpdateProduct({
         id: editing?.id,
         name: form.name,
@@ -452,13 +436,15 @@ export function InventoryPage() {
         subCategory: form.subCategory || undefined,
         unit: form.unit,
         packUnit: form.packUnit || undefined,
-        unitsPerPack: Number(form.unitsPerPack) || undefined,
+        unitsPerPack: perPack > 1 ? perPack : undefined,
         costPrice: Number(form.costPrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
-        wholesalePrice:
-          form.wholesalePrice.trim() !== ''
-            ? Number(form.wholesalePrice)
-            : undefined,
+        wholesalePackPrice: hasPack && hasWs ? wsInputNum : undefined,
+        wholesalePrice: hasWs
+          ? hasPack
+            ? computeUnitRateFromPack(wsInputNum!, perPack)
+            : wsInputNum
+          : undefined,
         stock: Number(form.stock) || 0,
         lowStockThreshold: Number(form.lowStockThreshold) || 0,
         mfdDate: form.mfdDate || undefined,
@@ -908,123 +894,116 @@ export function InventoryPage() {
 
                 <div className="inv-more-item">
                   <span className="inv-more-label">
-                    Per {p.unit} Cost & Profit
+                    Retail & Cost (Per {p.unit})
                   </span>
                   <div className="inv-more-val">
-                    Cost: {formatCurrency(p.costPrice, sym)} · Retail:{' '}
-                    {formatCurrency(p.sellingPrice, sym)}
+                    Retail: {formatCurrency(p.sellingPrice, sym)}/{p.unit}
                   </div>
-                  {p.wholesalePrice !== undefined && (
-                    <div className="inv-inline-meta">
-                      Wholesale: {formatCurrency(p.wholesalePrice, sym)}
-                    </div>
-                  )}
-                  <div style={{ marginTop: 2 }}>
-                    <span
-                      className={`badge ${
-                        d.retailMargin.status === 'loss'
-                          ? 'badge-danger'
-                          : d.retailMargin.status === 'profit'
-                            ? 'badge-success'
-                            : 'badge-neutral'
-                      }`}
-                    >
-                      {formatMarginBadge(d.retailMargin, sym)}
-                    </span>
+                  <div className="inv-inline-meta">
+                    Cost: {formatCurrency(p.costPrice, sym)}/{p.unit}
                   </div>
-                  {d.wholesaleMargin && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color:
-                          d.wholesaleMargin.status === 'loss'
-                            ? 'var(--danger)'
-                            : d.wholesaleMargin.status === 'profit'
-                              ? 'var(--success)'
-                              : 'var(--text-muted)',
-                      }}
-                    >
-                      WS: {formatMarginBadge(d.wholesaleMargin, sym)}
-                    </div>
-                  )}
                 </div>
 
-                {p.packUnit &&
-                  p.unitsPerPack &&
-                  p.unitsPerPack > 1 &&
-                  (() => {
-                    const packCost = computePackRateFromUnit(
-                      p.costPrice,
-                      p.unitsPerPack,
-                    );
-                    const packRetail = computePackRateFromUnit(
-                      p.sellingPrice,
-                      p.unitsPerPack,
-                    );
-                    const packRetailMargin = computeProfitMargin(
-                      packCost,
-                      packRetail,
-                    );
-                    const packWs =
-                      p.wholesalePrice !== undefined
+                {(() => {
+                  const hasPack =
+                    Boolean(p.packUnit) &&
+                    typeof p.unitsPerPack === 'number' &&
+                    p.unitsPerPack > 1;
+                  const packWsPrice = hasPack
+                    ? (p.wholesalePackPrice ??
+                      (p.wholesalePrice !== undefined
                         ? computePackRateFromUnit(
                             p.wholesalePrice,
-                            p.unitsPerPack,
+                            p.unitsPerPack!,
                           )
-                        : null;
-                    const packWsMargin =
-                      packWs !== null
-                        ? computeProfitMargin(packCost, packWs)
-                        : null;
-                    return (
+                        : undefined))
+                    : p.wholesalePrice;
+                  const packCost = hasPack
+                    ? computePackRateFromUnit(p.costPrice, p.unitsPerPack!)
+                    : p.costPrice;
+                  const wsMargin =
+                    packWsPrice !== undefined
+                      ? computeProfitMargin(packCost, packWsPrice)
+                      : null;
+
+                  return (
+                    <>
                       <div className="inv-more-item">
                         <span
                           className="inv-more-label"
-                          style={{ color: 'var(--primary-ink)' }}
+                          style={{
+                            color: hasPack ? 'var(--primary-ink)' : undefined,
+                          }}
                         >
-                          Per {p.packUnit} ({p.unitsPerPack} {p.unit}) Cost &
-                          Profit
+                          Wholesale (Per {hasPack ? p.packUnit : p.unit})
                         </span>
                         <div className="inv-more-val">
-                          Cost: {formatCurrency(packCost, sym)} · Retail:{' '}
-                          {formatCurrency(packRetail, sym)}
+                          {packWsPrice !== undefined
+                            ? `${formatCurrency(packWsPrice, sym)}/${hasPack ? p.packUnit : p.unit}`
+                            : 'Not set'}
                         </div>
-                        {packWs !== null && (
+                        {hasPack && (
                           <div className="inv-inline-meta">
-                            Wholesale: {formatCurrency(packWs, sym)}
-                          </div>
-                        )}
-                        <div style={{ marginTop: 2 }}>
-                          <span
-                            className={`badge ${
-                              packRetailMargin.status === 'loss'
-                                ? 'badge-danger'
-                                : packRetailMargin.status === 'profit'
-                                  ? 'badge-success'
-                                  : 'badge-neutral'
-                            }`}
-                          >
-                            {formatMarginBadge(packRetailMargin, sym)}
-                          </span>
-                        </div>
-                        {packWsMargin && (
-                          <div
-                            style={{
-                              fontSize: 11,
-                              color:
-                                packWsMargin.status === 'loss'
-                                  ? 'var(--danger)'
-                                  : packWsMargin.status === 'profit'
-                                    ? 'var(--success)'
-                                    : 'var(--text-muted)',
-                            }}
-                          >
-                            WS: {formatMarginBadge(packWsMargin, sym)}
+                            Cost/{p.packUnit}: {formatCurrency(packCost, sym)}
                           </div>
                         )}
                       </div>
-                    );
-                  })()}
+
+                      <div className="inv-more-item">
+                        <span className="inv-more-label">Profit / Loss %</span>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                            marginTop: 2,
+                          }}
+                        >
+                          <div>
+                            <span
+                              className="inv-inline-meta"
+                              style={{ marginRight: 6 }}
+                            >
+                              Retail ({p.unit}):
+                            </span>
+                            <span
+                              className={`badge ${
+                                d.retailMargin.status === 'loss'
+                                  ? 'badge-danger'
+                                  : d.retailMargin.status === 'profit'
+                                    ? 'badge-success'
+                                    : 'badge-neutral'
+                              }`}
+                            >
+                              {formatPercentOnly(d.retailMargin)}
+                            </span>
+                          </div>
+                          {wsMargin && (
+                            <div>
+                              <span
+                                className="inv-inline-meta"
+                                style={{ marginRight: 6 }}
+                              >
+                                Wholesale ({hasPack ? p.packUnit : p.unit}):
+                              </span>
+                              <span
+                                className={`badge ${
+                                  wsMargin.status === 'loss'
+                                    ? 'badge-danger'
+                                    : wsMargin.status === 'profit'
+                                      ? 'badge-success'
+                                      : 'badge-neutral'
+                                }`}
+                              >
+                                {formatPercentOnly(wsMargin)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="inv-more-item">
                   <span className="inv-more-label">Stock Value & Pack</span>
@@ -1685,7 +1664,6 @@ export function InventoryPage() {
                         setPackRateDraft({
                           cost: '',
                           retail: '',
-                          wholesale: '',
                         });
                       }
                     }}
@@ -1743,7 +1721,7 @@ export function InventoryPage() {
                     style={{
                       display: 'grid',
                       gridTemplateColumns:
-                        'repeat(auto-fit, minmax(120px, 1fr))',
+                        'repeat(auto-fit, minmax(140px, 1fr))',
                       gap: 8,
                     }}
                   >
@@ -1783,25 +1761,6 @@ export function InventoryPage() {
                           handlePackRateChange('retail', e.target.value)
                         }
                         placeholder="e.g. 1400"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        className="field-label"
-                        style={{ color: 'var(--primary-ink)' }}
-                      >
-                        WS / {form.packUnit} ({sym})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        className="input tabular"
-                        value={packRateDraft.wholesale}
-                        onChange={(e) =>
-                          handlePackRateChange('wholesale', e.target.value)
-                        }
-                        placeholder="optional"
                       />
                     </div>
                   </div>
@@ -1844,123 +1803,98 @@ export function InventoryPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="field-label">
-                  Wholesale Price / {form.unit} ({sym}, optional)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  className="input tabular"
-                  value={form.wholesalePrice}
-                  onChange={(e) =>
-                    handleUnitPriceChange('wholesalePrice', e.target.value)
-                  }
-                  placeholder="Leave blank if none"
-                />
-              </div>
-
               {(() => {
+                const perPack = Number(form.unitsPerPack) || 0;
+                const hasPack = Boolean(form.packUnit) && perPack > 1;
                 const cost = Number(form.costPrice) || 0;
                 const retail = Number(form.sellingPrice) || 0;
                 const rInfo = computeProfitMargin(cost, retail);
+
+                const packCost = hasPack
+                  ? computePackRateFromUnit(cost, perPack)
+                  : cost;
                 const hasWs = form.wholesalePrice.trim() !== '';
                 const wsVal = hasWs ? Number(form.wholesalePrice) || 0 : null;
                 const wInfo =
-                  wsVal !== null ? computeProfitMargin(cost, wsVal) : null;
-
-                const perPack = Number(form.unitsPerPack) || 0;
-                const showPackCol = Boolean(form.packUnit) && perPack > 1;
-                const packCost = showPackCol
-                  ? computePackRateFromUnit(cost, perPack)
-                  : 0;
-                const packRetail = showPackCol
-                  ? computePackRateFromUnit(retail, perPack)
-                  : 0;
-                const packRInfo = showPackCol
-                  ? computeProfitMargin(packCost, packRetail)
-                  : null;
-                const packWs =
-                  showPackCol && wsVal !== null
-                    ? computePackRateFromUnit(wsVal, perPack)
-                    : null;
-                const packWInfo =
-                  packWs !== null
-                    ? computeProfitMargin(packCost, packWs)
-                    : null;
-
-                const statusColor = (s: ProfitMarginInfo['status']) =>
-                  s === 'loss'
-                    ? 'var(--danger)'
-                    : s === 'profit'
-                      ? 'var(--success)'
-                      : 'var(--text-muted)';
-
-                const statusLabel = (s: ProfitMarginInfo['status']) =>
-                  s === 'loss' ? 'Loss' : s === 'profit' ? 'Profit' : 'Even';
+                  wsVal !== null ? computeProfitMargin(packCost, wsVal) : null;
 
                 return (
-                  <div className="inv-profit-compare tabular">
-                    <div className="inv-profit-col">
-                      <span className="inv-more-label">
-                        Per {form.unit} Cost & Profit
-                      </span>
-                      <div style={{ color: 'var(--text-secondary)' }}>
-                        Cost: <strong>{formatCurrency(cost, sym)}</strong> ·
-                        Retail: <strong>{formatCurrency(retail, sym)}</strong>
-                      </div>
-                      <div>
-                        Retail {statusLabel(rInfo.status)}:{' '}
-                        <strong style={{ color: statusColor(rInfo.status) }}>
-                          {formatMarginBadge(rInfo, sym)}
-                        </strong>
-                      </div>
-                      {wInfo && (
-                        <div>
-                          WS {statusLabel(wInfo.status)}:{' '}
-                          <strong style={{ color: statusColor(wInfo.status) }}>
-                            {formatMarginBadge(wInfo, sym)}
-                          </strong>
-                        </div>
-                      )}
+                  <>
+                    <div>
+                      <label className="field-label">
+                        Wholesale Price / {hasPack ? form.packUnit : form.unit}{' '}
+                        ({sym}, optional)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="input tabular"
+                        value={form.wholesalePrice}
+                        onChange={(e) =>
+                          handleUnitPriceChange(
+                            'wholesalePrice',
+                            e.target.value,
+                          )
+                        }
+                        placeholder={
+                          hasPack
+                            ? `Rate per 1 ${form.packUnit} (${perPack} ${form.unit})`
+                            : 'Leave blank if none'
+                        }
+                      />
                     </div>
 
-                    {showPackCol && packRInfo && (
+                    <div className="inv-profit-compare tabular">
+                      <div className="inv-profit-col">
+                        <span className="inv-more-label">
+                          Retail Profit / Loss % (Per {form.unit})
+                        </span>
+                        <div style={{ marginTop: 2 }}>
+                          <span
+                            className={`badge ${
+                              rInfo.status === 'loss'
+                                ? 'badge-danger'
+                                : rInfo.status === 'profit'
+                                  ? 'badge-success'
+                                  : 'badge-neutral'
+                            }`}
+                          >
+                            {formatPercentOnly(rInfo)}
+                          </span>
+                        </div>
+                      </div>
+
                       <div className="inv-profit-col">
                         <span
                           className="inv-more-label"
-                          style={{ color: 'var(--primary-ink)' }}
+                          style={{
+                            color: hasPack ? 'var(--primary-ink)' : undefined,
+                          }}
                         >
-                          Per {form.packUnit} ({perPack} {form.unit}) Cost &
-                          Profit
+                          Wholesale Profit / Loss % (Per{' '}
+                          {hasPack ? form.packUnit : form.unit})
                         </span>
-                        <div style={{ color: 'var(--text-secondary)' }}>
-                          Cost: <strong>{formatCurrency(packCost, sym)}</strong>{' '}
-                          · Retail:{' '}
-                          <strong>{formatCurrency(packRetail, sym)}</strong>
-                        </div>
-                        <div>
-                          Retail {statusLabel(packRInfo.status)}:{' '}
-                          <strong
-                            style={{ color: statusColor(packRInfo.status) }}
-                          >
-                            {formatMarginBadge(packRInfo, sym)}
-                          </strong>
-                        </div>
-                        {packWInfo && (
-                          <div>
-                            WS {statusLabel(packWInfo.status)}:{' '}
-                            <strong
-                              style={{ color: statusColor(packWInfo.status) }}
+                        <div style={{ marginTop: 2 }}>
+                          {wInfo ? (
+                            <span
+                              className={`badge ${
+                                wInfo.status === 'loss'
+                                  ? 'badge-danger'
+                                  : wInfo.status === 'profit'
+                                    ? 'badge-success'
+                                    : 'badge-neutral'
+                              }`}
                             >
-                              {formatMarginBadge(packWInfo, sym)}
-                            </strong>
-                          </div>
-                        )}
+                              {formatPercentOnly(wInfo)}
+                            </span>
+                          ) : (
+                            <span className="inv-inline-meta">Not entered</span>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  </>
                 );
               })()}
 
@@ -2038,12 +1972,14 @@ export function InventoryPage() {
                             ? 'sellingPrice'
                             : 'wholesalePrice';
                       handleUnitPriceChange(formField, value);
+                      const hasPack =
+                        Boolean(form.packUnit) && Number(form.unitsPerPack) > 1;
                       const label =
                         target === 'cost'
-                          ? 'Cost Price'
+                          ? `Cost Price / ${form.unit}`
                           : target === 'retail'
-                            ? 'Retail Price'
-                            : 'Wholesale Price';
+                            ? `Retail Price / ${form.unit}`
+                            : `Wholesale Price / ${hasPack ? form.packUnit : form.unit}`;
                       setCalcAppliedNotice(
                         `Applied ${sym}${value} to ${label}`,
                       );

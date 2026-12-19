@@ -28,6 +28,7 @@ interface CartRow {
   unitsPerPack?: number;
   retailPrice: number;
   wholesalePrice?: number;
+  wholesalePackPrice?: number;
   priceTier: 'retail' | 'wholesale';
   sellByPack: boolean;
   qty: number;
@@ -137,6 +138,7 @@ export function BillingPage() {
           unitsPerPack: product.unitsPerPack,
           retailPrice: product.sellingPrice,
           wholesalePrice: product.wholesalePrice,
+          wholesalePackPrice: product.wholesalePackPrice,
           priceTier: 'retail',
           sellByPack: false,
           qty: 1,
@@ -190,10 +192,18 @@ export function BillingPage() {
           r.priceTier === 'wholesale' && r.wholesalePrice !== undefined
             ? r.wholesalePrice
             : r.retailPrice;
+        const nextUnitPrice =
+          sellByPack &&
+          r.unitsPerPack &&
+          r.unitsPerPack > 1 &&
+          r.priceTier === 'wholesale' &&
+          r.wholesalePackPrice !== undefined
+            ? roundMoney(r.wholesalePackPrice)
+            : roundMoney(tierBase * mult);
         return {
           ...r,
           sellByPack,
-          unitPrice: roundMoney(tierBase * mult),
+          unitPrice: nextUnitPrice,
         };
       }),
     );
@@ -214,10 +224,18 @@ export function BillingPage() {
           priceTier === 'wholesale' && r.wholesalePrice !== undefined
             ? r.wholesalePrice
             : r.retailPrice;
+        const nextUnitPrice =
+          r.sellByPack &&
+          r.unitsPerPack &&
+          r.unitsPerPack > 1 &&
+          priceTier === 'wholesale' &&
+          r.wholesalePackPrice !== undefined
+            ? roundMoney(r.wholesalePackPrice)
+            : roundMoney(tierBase * mult);
         return {
           ...r,
           priceTier,
-          unitPrice: roundMoney(tierBase * mult),
+          unitPrice: nextUnitPrice,
         };
       }),
     );

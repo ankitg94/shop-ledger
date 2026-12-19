@@ -294,7 +294,7 @@ export function MiniCalculator({
                 onApplyValue('wholesale', activeNumericString)
               }
             >
-              → WS
+              {packCount > 1 && packUnit ? `→ WS/${packUnit}` : '→ WS'}
             </button>
           </div>
 
@@ -326,7 +326,7 @@ export function MiniCalculator({
                     onApplyValue('cost', perUnitFromPack)
                   }
                 >
-                  ÷{packCount} → Cost
+                  ÷{packCount} → Cost/{unitLabel || 'unit'}
                 </button>
                 <button
                   type="button"
@@ -338,19 +338,7 @@ export function MiniCalculator({
                     onApplyValue('retail', perUnitFromPack)
                   }
                 >
-                  ÷{packCount} → Retail
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ padding: '3px 7px', fontSize: 11 }}
-                  disabled={perUnitFromPack === null}
-                  onClick={() =>
-                    perUnitFromPack !== null &&
-                    onApplyValue('wholesale', perUnitFromPack)
-                  }
-                >
-                  ÷{packCount} → WS
+                  ÷{packCount} → Retail/{unitLabel || 'unit'}
                 </button>
               </div>
             </>

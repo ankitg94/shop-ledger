@@ -483,6 +483,24 @@ export function sanitizeProductInput(
     Number.isFinite(Number(rawWholesale)) &&
     Number(rawWholesale) >= 0;
 
+  const rawWholesalePack = input.wholesalePackPrice;
+  const hasWholesalePack =
+    hasPack &&
+    rawWholesalePack !== undefined &&
+    rawWholesalePack !== null &&
+    String(rawWholesalePack).trim() !== '' &&
+    Number.isFinite(Number(rawWholesalePack)) &&
+    Number(rawWholesalePack) >= 0;
+
+  const wholesalePackPrice = hasWholesalePack
+    ? Math.max(0, roundMoney(Number(rawWholesalePack)))
+    : undefined;
+  const wholesalePrice = hasWholesale
+    ? Math.max(0, roundMoney(Number(rawWholesale)))
+    : wholesalePackPrice !== undefined
+      ? computeUnitRateFromPack(wholesalePackPrice, rawUnitsPerPack)
+      : undefined;
+
   const cleanSubCategory = (input.subCategory ?? '').trim();
   const mfdDate = sanitizeOptionalDate(input.mfdDate, 'Manufacturing date (MFD)');
   const expiryDate = sanitizeOptionalDate(input.expiryDate, 'Expiry date');
@@ -501,9 +519,8 @@ export function sanitizeProductInput(
     unitsPerPack: hasPack ? roundMoney(rawUnitsPerPack) : undefined,
     costPrice: Math.max(0, roundMoney(Number(input.costPrice) || 0)),
     sellingPrice: Math.max(0, roundMoney(Number(input.sellingPrice) || 0)),
-    wholesalePrice: hasWholesale
-      ? Math.max(0, roundMoney(Number(rawWholesale)))
-      : undefined,
+    wholesalePrice,
+    wholesalePackPrice,
     stock: roundMoney(Number(input.stock) || 0),
     lowStockThreshold: Math.max(
       0,
@@ -551,7 +568,12 @@ export function buildInvoiceItemFromLine(
     line.priceTier === 'wholesale' && product.wholesalePrice !== undefined
       ? product.wholesalePrice
       : product.sellingPrice;
-  const defaultUnitPrice = roundMoney(baseUnitPrice * multiplier);
+  const defaultUnitPrice =
+    hasPack &&
+    line.priceTier === 'wholesale' &&
+    product.wholesalePackPrice !== undefined
+      ? roundMoney(product.wholesalePackPrice)
+      : roundMoney(baseUnitPrice * multiplier);
   const unitPrice =
     line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
       ? Math.max(0, roundMoney(line.unitPrice))

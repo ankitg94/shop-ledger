@@ -351,5 +351,41 @@ describe('shopLogic', () => {
     // Guard against zero / negative divisor
     expect(computeUnitRateFromPack(500, 0)).toBe(0);
     expect(computePackRateFromUnit(50, 0)).toBe(0);
+
+    // Exact per-peti wholesalePrice preserves ₹1,000/peti without rounding drift (24 * 41.67 = 1000.08)
+    const state = createEmptyState();
+    const petiProduct = sanitizeProductInput({
+      name: 'Tea Peti',
+      sku: 'TEA-24',
+      category: 'Beverages',
+      unit: 'pcs',
+      packUnit: 'peti',
+      unitsPerPack: 24,
+      costPrice: 38,
+      sellingPrice: 45,
+      wholesalePackPrice: 1000,
+      stock: 48,
+      lowStockThreshold: 12,
+    });
+    expect(petiProduct.wholesalePackPrice).toBe(1000);
+    expect(petiProduct.wholesalePrice).toBe(41.67);
+
+    state.products.push(petiProduct);
+    const { invoice } = createInvoiceAndUpdateState(state, {
+      items: [
+        {
+          productId: petiProduct.id,
+          qty: 1,
+          sellByPack: true,
+          priceTier: 'wholesale',
+        },
+      ],
+      discount: 0,
+      taxPercent: 0,
+      amountPaid: 1000,
+      paymentMode: 'Cash',
+    });
+    expect(invoice.items[0].unitPrice).toBe(1000);
+    expect(invoice.total).toBe(1000);
   });
 });

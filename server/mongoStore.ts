@@ -415,6 +415,10 @@ export class MongoShopStore implements ShopStore {
       delete updateDoc.wholesalePrice;
       unsetDoc.wholesalePrice = 1;
     }
+    if (clean.wholesalePackPrice === undefined) {
+      delete updateDoc.wholesalePackPrice;
+      unsetDoc.wholesalePackPrice = 1;
+    }
     if (!clean.subCategory) {
       delete updateDoc.subCategory;
       unsetDoc.subCategory = 1;
