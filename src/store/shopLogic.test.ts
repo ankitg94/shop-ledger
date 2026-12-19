@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateCheckoutTotals,
   computeInvoiceProfit,
+  computePackRateFromUnit,
   computeProfitMargin,
+  computeUnitRateFromPack,
   createDemoState,
   createEmptyState,
   createInvoiceAndUpdateState,
@@ -338,5 +340,16 @@ describe('shopLogic', () => {
       'p_mid',
       'p_high_profit',
     ]);
+  });
+
+  it('converts between Bori/Peti pack rate and per-unit rate cleanly', () => {
+    // 1 bori = 25 kg at ₹1,200 => ₹48/kg
+    expect(computeUnitRateFromPack(1200, 25)).toBe(48);
+    expect(computePackRateFromUnit(48, 25)).toBe(1200);
+    // 1 peti = 24 pcs at ₹350 => ₹14.58/pcs
+    expect(computeUnitRateFromPack(350, 24)).toBe(14.58);
+    // Guard against zero / negative divisor
+    expect(computeUnitRateFromPack(500, 0)).toBe(0);
+    expect(computePackRateFromUnit(50, 0)).toBe(0);
   });
 });

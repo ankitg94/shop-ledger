@@ -330,6 +330,30 @@ export interface ProfitMarginInfo {
   status: 'profit' | 'loss' | 'even';
 }
 
+export function computeUnitRateFromPack(
+  packRate: number,
+  unitsPerPack: number,
+): number {
+  const rate = Number(packRate);
+  const perPack = Number(unitsPerPack);
+  if (!Number.isFinite(rate) || !Number.isFinite(perPack) || perPack <= 0) {
+    return 0;
+  }
+  return Math.max(0, roundMoney(rate / perPack));
+}
+
+export function computePackRateFromUnit(
+  unitRate: number,
+  unitsPerPack: number,
+): number {
+  const rate = Number(unitRate);
+  const perPack = Number(unitsPerPack);
+  if (!Number.isFinite(rate) || !Number.isFinite(perPack) || perPack <= 0) {
+    return 0;
+  }
+  return Math.max(0, roundMoney(rate * perPack));
+}
+
 export type ProductSortBy =
   | 'date_desc'
   | 'date_asc'

@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { Calculator, Delete } from 'lucide-react';
+import { computeUnitRateFromPack } from '../store/shopLogic';
 
 interface MiniCalculatorProps {
   onApplyValue?: (target: 'cost' | 'retail' | 'wholesale', value: string) => void;
+  packUnit?: string;
+  unitsPerPack?: number;
+  unitLabel?: string;
 }
 
 /** Evaluates basic arithmetic (+, -, *, /, %) safely without eval(). */
@@ -107,7 +111,12 @@ function evaluateExpression(raw: string): number | null {
   }
 }
 
-export function MiniCalculator({ onApplyValue }: MiniCalculatorProps) {
+export function MiniCalculator({
+  onApplyValue,
+  packUnit,
+  unitsPerPack,
+  unitLabel,
+}: MiniCalculatorProps) {
   const [expr, setExpr] = useState('');
   const [error, setError] = useState(false);
 
@@ -153,6 +162,15 @@ export function MiniCalculator({ onApplyValue }: MiniCalculatorProps) {
       : expr && Number.isFinite(Number(expr))
         ? expr
         : null;
+
+  const packCount =
+    unitsPerPack && Number.isFinite(unitsPerPack) && unitsPerPack > 1
+      ? unitsPerPack
+      : 0;
+  const perUnitFromPack =
+    activeNumericString !== null && packCount > 1
+      ? String(computeUnitRateFromPack(Number(activeNumericString), packCount))
+      : null;
 
   const keys: Array<{
     label: string;
@@ -279,6 +297,64 @@ export function MiniCalculator({ onApplyValue }: MiniCalculatorProps) {
               → WS
             </button>
           </div>
+
+          {packCount > 1 && (
+            <>
+              <span
+                style={{
+                  fontSize: 11,
+                  color: 'var(--primary-ink)',
+                  marginTop: 4,
+                  fontWeight: 600,
+                }}
+              >
+                Per {unitLabel || 'unit'} (÷ {packCount}{' '}
+                {packUnit || 'bori/peti'}
+                {perUnitFromPack !== null ? ` = ${perUnitFromPack}` : ''}):
+              </span>
+              <div
+                className="calc-apply-buttons"
+                style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: '3px 7px', fontSize: 11 }}
+                  disabled={perUnitFromPack === null}
+                  onClick={() =>
+                    perUnitFromPack !== null &&
+                    onApplyValue('cost', perUnitFromPack)
+                  }
+                >
+                  ÷{packCount} → Cost
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: '3px 7px', fontSize: 11 }}
+                  disabled={perUnitFromPack === null}
+                  onClick={() =>
+                    perUnitFromPack !== null &&
+                    onApplyValue('retail', perUnitFromPack)
+                  }
+                >
+                  ÷{packCount} → Retail
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: '3px 7px', fontSize: 11 }}
+                  disabled={perUnitFromPack === null}
+                  onClick={() =>
+                    perUnitFromPack !== null &&
+                    onApplyValue('wholesale', perUnitFromPack)
+                  }
+                >
+                  ÷{packCount} → WS
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

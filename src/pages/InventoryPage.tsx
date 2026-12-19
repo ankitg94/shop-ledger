@@ -24,7 +24,9 @@ import {
 import { MiniCalculator } from '../components/MiniCalculator';
 import { useShop } from '../store/ShopContext';
 import {
+  computePackRateFromUnit,
   computeProfitMargin,
+  computeUnitRateFromPack,
   formatCurrency,
   formatPackBreakdown,
   getExpiryStatus,
@@ -155,6 +157,11 @@ export function InventoryPage() {
     lowStockThreshold: '5',
     mfdDate: '',
     expiryDate: '',
+  });
+  const [packRateDraft, setPackRateDraft] = useState({
+    cost: '',
+    retail: '',
+    wholesale: '',
   });
 
   // Quick restock modal
@@ -301,6 +308,7 @@ export function InventoryPage() {
       mfdDate: '',
       expiryDate: '',
     });
+    setPackRateDraft({ cost: '', retail: '', wholesale: '' });
     setModalOpen(true);
   };
 
@@ -309,6 +317,11 @@ export function InventoryPage() {
     setProductError(null);
     setMobileModalTab('form');
     setCalcAppliedNotice(null);
+    const hasPack =
+      Boolean(product.packUnit) &&
+      typeof product.unitsPerPack === 'number' &&
+      product.unitsPerPack > 1;
+    const perPack = hasPack ? product.unitsPerPack! : 0;
     setForm({
       name: product.name,
       sku: product.sku,
@@ -328,7 +341,95 @@ export function InventoryPage() {
       mfdDate: product.mfdDate ?? '',
       expiryDate: product.expiryDate ?? '',
     });
+    setPackRateDraft({
+      cost: hasPack
+        ? String(computePackRateFromUnit(product.costPrice, perPack))
+        : '',
+      retail: hasPack
+        ? String(computePackRateFromUnit(product.sellingPrice, perPack))
+        : '',
+      wholesale:
+        hasPack && product.wholesalePrice !== undefined
+          ? String(computePackRateFromUnit(product.wholesalePrice, perPack))
+          : '',
+    });
     setModalOpen(true);
+  };
+
+  const handleUnitPriceChange = (
+    field: 'costPrice' | 'sellingPrice' | 'wholesalePrice',
+    raw: string,
+  ) => {
+    setForm((prev) => ({ ...prev, [field]: raw }));
+    const perPack = Number(form.unitsPerPack) || 0;
+    const draftKey =
+      field === 'costPrice'
+        ? 'cost'
+        : field === 'sellingPrice'
+          ? 'retail'
+          : 'wholesale';
+    setPackRateDraft((prev) => ({
+      ...prev,
+      [draftKey]:
+        perPack > 1 && raw.trim() !== '' && Number.isFinite(Number(raw))
+          ? String(computePackRateFromUnit(Number(raw), perPack))
+          : '',
+    }));
+  };
+
+  const handlePackRateChange = (
+    field: 'cost' | 'retail' | 'wholesale',
+    raw: string,
+  ) => {
+    setPackRateDraft((prev) => ({ ...prev, [field]: raw }));
+    const perPack = Number(form.unitsPerPack) || 0;
+    if (perPack <= 1) return;
+    const unitField =
+      field === 'cost'
+        ? 'costPrice'
+        : field === 'retail'
+          ? 'sellingPrice'
+          : 'wholesalePrice';
+    if (raw.trim() === '') {
+      setForm((prev) => ({ ...prev, [unitField]: '' }));
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    setForm((prev) => ({
+      ...prev,
+      [unitField]: String(computeUnitRateFromPack(parsed, perPack)),
+    }));
+  };
+
+  const handleUnitsPerPackChange = (raw: string) => {
+    setForm((prev) => ({ ...prev, unitsPerPack: raw }));
+    const perPack = Number(raw) || 0;
+    if (perPack <= 1) {
+      setPackRateDraft({ cost: '', retail: '', wholesale: '' });
+      return;
+    }
+    setPackRateDraft({
+      cost:
+        form.costPrice.trim() !== ''
+          ? String(computePackRateFromUnit(Number(form.costPrice) || 0, perPack))
+          : '',
+      retail:
+        form.sellingPrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
+            )
+          : '',
+      wholesale:
+        form.wholesalePrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(
+                Number(form.wholesalePrice) || 0,
+                perPack,
+              ),
+            )
+          : '',
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -818,6 +919,26 @@ export function InventoryPage() {
                   <div className="inv-inline-meta">
                     Retail: {formatCurrency(p.sellingPrice, sym)}
                   </div>
+                  {p.packUnit && p.unitsPerPack && p.unitsPerPack > 1 && (
+                    <div
+                      className="inv-inline-meta"
+                      style={{ color: 'var(--primary-ink)', fontWeight: 600 }}
+                    >
+                      1 {p.packUnit} ({p.unitsPerPack} {p.unit}): Retail{' '}
+                      {formatCurrency(
+                        computePackRateFromUnit(p.sellingPrice, p.unitsPerPack),
+                        sym,
+                      )}{' '}
+                      · Cost{' '}
+                      {formatCurrency(
+                        computePackRateFromUnit(p.costPrice, p.unitsPerPack),
+                        sym,
+                      )}
+                      {p.wholesalePrice !== undefined
+                        ? ` · WS ${formatCurrency(computePackRateFromUnit(p.wholesalePrice, p.unitsPerPack), sym)}`
+                        : ''}
+                    </div>
+                  )}
                 </div>
 
                 <div className="inv-more-item">
@@ -1458,7 +1579,187 @@ export function InventoryPage() {
 
               <div className="form-grid">
                 <div>
-                  <label className="field-label">Cost Price ({sym})</label>
+                  <label className="field-label">Current Stock Qty</label>
+                  <input
+                    type="number"
+                    step="any"
+                    className="input tabular"
+                    value={form.stock}
+                    onChange={(e) =>
+                      setForm({ ...form, stock: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Single Unit</label>
+                  <select
+                    className="select"
+                    value={form.unit}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">
+                    Bulk Pack (Bori / Peti / Box)
+                  </label>
+                  <select
+                    className="select"
+                    value={form.packUnit}
+                    onChange={(e) => {
+                      const nextPack = e.target.value;
+                      setForm((prev) => ({
+                        ...prev,
+                        packUnit: nextPack,
+                        unitsPerPack:
+                          nextPack && !prev.unitsPerPack
+                            ? '20'
+                            : !nextPack
+                              ? ''
+                              : prev.unitsPerPack,
+                      }));
+                      if (nextPack && !form.unitsPerPack) {
+                        handleUnitsPerPackChange('20');
+                      } else if (!nextPack) {
+                        setPackRateDraft({
+                          cost: '',
+                          retail: '',
+                          wholesale: '',
+                        });
+                      }
+                    }}
+                  >
+                    {PACK_UNIT_OPTIONS.map((u) => (
+                      <option key={u || 'none'} value={u}>
+                        {u || 'None (single unit only)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">
+                    {form.unit} per {form.packUnit || 'Bori / Peti'}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    disabled={!form.packUnit}
+                    className="input tabular"
+                    value={form.unitsPerPack}
+                    onChange={(e) => handleUnitsPerPackChange(e.target.value)}
+                    placeholder="e.g. 20 or 25"
+                  />
+                </div>
+              </div>
+
+              {form.packUnit && Number(form.unitsPerPack) > 1 && (
+                <div className="inv-pack-rate-box">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: 'var(--primary-ink)',
+                      }}
+                    >
+                      Quick {form.packUnit.toUpperCase()} Rate Calculator (1{' '}
+                      {form.packUnit} = {form.unitsPerPack} {form.unit})
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--primary-ink)' }}>
+                      Auto-calculates per-{form.unit} price below
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns:
+                        'repeat(auto-fit, minmax(120px, 1fr))',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <label
+                        className="field-label"
+                        style={{ color: 'var(--primary-ink)' }}
+                      >
+                        Cost / {form.packUnit} ({sym})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="input tabular"
+                        value={packRateDraft.cost}
+                        onChange={(e) =>
+                          handlePackRateChange('cost', e.target.value)
+                        }
+                        placeholder="e.g. 1200"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="field-label"
+                        style={{ color: 'var(--primary-ink)' }}
+                      >
+                        Retail / {form.packUnit} ({sym})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="input tabular"
+                        value={packRateDraft.retail}
+                        onChange={(e) =>
+                          handlePackRateChange('retail', e.target.value)
+                        }
+                        placeholder="e.g. 1400"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="field-label"
+                        style={{ color: 'var(--primary-ink)' }}
+                      >
+                        WS / {form.packUnit} ({sym})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="input tabular"
+                        value={packRateDraft.wholesale}
+                        onChange={(e) =>
+                          handlePackRateChange('wholesale', e.target.value)
+                        }
+                        placeholder="optional"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="form-grid">
+                <div>
+                  <label className="field-label">
+                    Cost Price / {form.unit} ({sym})
+                  </label>
                   <input
                     type="number"
                     min="0"
@@ -1466,14 +1767,14 @@ export function InventoryPage() {
                     className="input tabular"
                     value={form.costPrice}
                     onChange={(e) =>
-                      setForm({ ...form, costPrice: e.target.value })
+                      handleUnitPriceChange('costPrice', e.target.value)
                     }
                     placeholder="0"
                   />
                 </div>
                 <div>
                   <label className="field-label">
-                    Retail Price ({sym}) *
+                    Retail Price / {form.unit} ({sym}) *
                   </label>
                   <input
                     type="number"
@@ -1483,7 +1784,7 @@ export function InventoryPage() {
                     className="input tabular"
                     value={form.sellingPrice}
                     onChange={(e) =>
-                      setForm({ ...form, sellingPrice: e.target.value })
+                      handleUnitPriceChange('sellingPrice', e.target.value)
                     }
                     placeholder="0"
                   />
@@ -1493,7 +1794,7 @@ export function InventoryPage() {
               <div className="form-grid">
                 <div>
                   <label className="field-label">
-                    Wholesale Price ({sym}, optional)
+                    Wholesale Price / {form.unit} ({sym}, optional)
                   </label>
                   <input
                     type="number"
@@ -1502,7 +1803,7 @@ export function InventoryPage() {
                     className="input tabular"
                     value={form.wholesalePrice}
                     onChange={(e) =>
-                      setForm({ ...form, wholesalePrice: e.target.value })
+                      handleUnitPriceChange('wholesalePrice', e.target.value)
                     }
                     placeholder="Leave blank if none"
                   />
@@ -1580,81 +1881,6 @@ export function InventoryPage() {
 
               <div className="form-grid">
                 <div>
-                  <label className="field-label">Current Stock Qty</label>
-                  <input
-                    type="number"
-                    step="any"
-                    className="input tabular"
-                    value={form.stock}
-                    onChange={(e) =>
-                      setForm({ ...form, stock: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Unit</label>
-                  <select
-                    className="select"
-                    value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                  >
-                    {UNIT_OPTIONS.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div>
-                  <label className="field-label">
-                    Bulk Pack (Box / Bori / Peti)
-                  </label>
-                  <select
-                    className="select"
-                    value={form.packUnit}
-                    onChange={(e) =>
-                      setForm({ ...form, packUnit: e.target.value })
-                    }
-                  >
-                    {PACK_UNIT_OPTIONS.map((u) => (
-                      <option key={u || 'none'} value={u}>
-                        {u || 'None (single unit only)'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">
-                    Units per {form.packUnit || 'Box / Bori / Peti'}
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    disabled={!form.packUnit}
-                    className="input tabular"
-                    value={form.unitsPerPack}
-                    onChange={(e) =>
-                      setForm({ ...form, unitsPerPack: e.target.value })
-                    }
-                    placeholder="e.g. 20"
-                  />
-                </div>
-              </div>
-              {form.packUnit && Number(form.unitsPerPack) > 1 && (
-                <div style={{ fontSize: 12, color: 'var(--primary-ink)' }}>
-                  Configured: <strong>1 {form.packUnit}</strong> ={' '}
-                  <strong>
-                    {form.unitsPerPack} {form.unit}
-                  </strong>
-                </div>
-              )}
-
-              <div className="form-grid">
-                <div>
                   <label className="field-label">
                     MFD Date <span style={{ fontWeight: 400 }}>(optional)</span>
                   </label>
@@ -1716,15 +1942,17 @@ export function InventoryPage() {
                   className={`product-calc-pane ${mobileModalTab !== 'calc' ? 'product-pane-hidden-mobile' : ''}`}
                 >
                   <MiniCalculator
+                    packUnit={form.packUnit || undefined}
+                    unitsPerPack={Number(form.unitsPerPack) || undefined}
+                    unitLabel={form.unit}
                     onApplyValue={(target, value) => {
-                      setForm((prev) => ({
-                        ...prev,
-                        costPrice: target === 'cost' ? value : prev.costPrice,
-                        sellingPrice:
-                          target === 'retail' ? value : prev.sellingPrice,
-                        wholesalePrice:
-                          target === 'wholesale' ? value : prev.wholesalePrice,
-                      }));
+                      const formField =
+                        target === 'cost'
+                          ? 'costPrice'
+                          : target === 'retail'
+                            ? 'sellingPrice'
+                            : 'wholesalePrice';
+                      handleUnitPriceChange(formField, value);
                       const label =
                         target === 'cost'
                           ? 'Cost Price'
