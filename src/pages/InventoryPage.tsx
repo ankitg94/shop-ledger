@@ -6,12 +6,15 @@ import {
   Download,
   Edit3,
   Layers,
+  LayoutGrid,
   Loader2,
   Minus,
   Package,
   PackagePlus,
   Plus,
+  Rows3,
   Search,
+  Table2,
   Trash2,
   TrendingUp,
   X,
@@ -59,6 +62,25 @@ function getStockMeterPercent(product: Product): number {
   return Math.min(100, Math.max(8, Math.round((product.stock / target) * 100)));
 }
 
+type InventoryViewMode = 'horizontal' | 'vertical' | 'card';
+
+const VIEW_STORAGE_KEY = 'shopledger_inv_view_mode';
+
+function getInitialViewMode(): InventoryViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (saved === 'horizontal' || saved === 'vertical' || saved === 'card') {
+      return saved;
+    }
+  } catch {
+    // ignore storage restriction
+  }
+  if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+    return 'card';
+  }
+  return 'horizontal';
+}
+
 const UNIT_OPTIONS = [
   'pcs',
   'kg',
@@ -96,6 +118,18 @@ export function InventoryPage() {
     'all' | 'low' | 'out' | 'expiring'
   >('all');
   const [sortBy, setSortBy] = useState<ProductSortBy>('date_desc');
+  const [viewMode, setViewMode] = useState<InventoryViewMode>(
+    getInitialViewMode,
+  );
+
+  const changeViewMode = (mode: InventoryViewMode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage restriction
+    }
+  };
 
   const [modalOpen, setModalOpen] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
@@ -561,75 +595,420 @@ export function InventoryPage() {
                 </button>
               ))}
             </div>
+
+            <div
+              className="inv-view-switcher"
+              role="group"
+              aria-label="Inventory display format"
+              style={{ marginLeft: 'auto' }}
+            >
+              {(
+                [
+                  {
+                    id: 'horizontal',
+                    label: 'Horizontal',
+                    icon: <Table2 size={13} />,
+                  },
+                  {
+                    id: 'vertical',
+                    label: 'Vertical',
+                    icon: <Rows3 size={13} />,
+                  },
+                  {
+                    id: 'card',
+                    label: 'Cards',
+                    icon: <LayoutGrid size={13} />,
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`inv-view-btn ${viewMode === opt.id ? 'active' : ''}`}
+                  aria-pressed={viewMode === opt.id}
+                  onClick={() => changeViewMode(opt.id)}
+                >
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className="inv-desktop-table">
-          <table className="table inv-table">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Category</th>
-                <th>Dates (MFD / Exp)</th>
-                <th className="num">Prices</th>
-                <th className="num">Profit / Loss</th>
-                <th className="num">Stock</th>
-                <th className="num">Stock Value</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProducts.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="empty-state">
-                    No inventory items found. Click "Add Product" to create one.
-                  </td>
-                </tr>
-              ) : (
-                filteredProducts.map((p) => {
-                  const retailMargin = computeProfitMargin(
-                    p.costPrice,
-                    p.sellingPrice,
-                  );
-                  const wholesaleMargin =
-                    p.wholesalePrice !== undefined
-                      ? computeProfitMargin(p.costPrice, p.wholesalePrice)
-                      : null;
-                  const positiveStock = Math.max(0, p.stock);
-                  const retailStockVal = roundMoney(
-                    positiveStock * p.sellingPrice,
-                  );
-                  const costStockVal = roundMoney(positiveStock * p.costPrice);
-                  const packInfo = formatPackBreakdown(p);
-                  const expiryInfo = getExpiryStatus(p.expiryDate);
-                  const tone = getCategoryTone(p.category || 'General');
-                  const meterPct = getStockMeterPercent(p);
-                  const isOut = p.stock <= 0;
-                  const isLow = !isOut && p.stock <= p.lowStockThreshold;
+        {(() => {
+          const openRestock = (p: Product) => {
+            setRestockTarget(p);
+            const hasPack = Boolean(
+              p.packUnit && p.unitsPerPack && p.unitsPerPack > 1,
+            );
+            setRestockByPack(hasPack);
+            setRestockQty(hasPack ? '1' : '10');
+          };
+
+          const getDetails = (p: Product) => {
+            const retailMargin = computeProfitMargin(
+              p.costPrice,
+              p.sellingPrice,
+            );
+            const wholesaleMargin =
+              p.wholesalePrice !== undefined
+                ? computeProfitMargin(p.costPrice, p.wholesalePrice)
+                : null;
+            const positiveStock = Math.max(0, p.stock);
+            const retailStockVal = roundMoney(positiveStock * p.sellingPrice);
+            const costStockVal = roundMoney(positiveStock * p.costPrice);
+            const packInfo = formatPackBreakdown(p);
+            const expiryInfo = getExpiryStatus(p.expiryDate);
+            const tone = getCategoryTone(p.category || 'General');
+            const meterPct = getStockMeterPercent(p);
+            const isOut = p.stock <= 0;
+            const isLow = !isOut && p.stock <= p.lowStockThreshold;
+            return {
+              retailMargin,
+              wholesaleMargin,
+              retailStockVal,
+              costStockVal,
+              packInfo,
+              expiryInfo,
+              tone,
+              meterPct,
+              isOut,
+              isLow,
+            };
+          };
+
+          const renderDatesBadges = (p: Product, expiryInfo: ReturnType<typeof getExpiryStatus>) => {
+            if (!p.mfdDate && !p.expiryDate) {
+              return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+            }
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                {p.mfdDate && (
+                  <span className="inv-date-chip">
+                    <Calendar size={11} />
+                    MFD: {p.mfdDate}
+                  </span>
+                )}
+                {p.expiryDate && (
+                  <span
+                    className={`badge ${
+                      expiryInfo?.status === 'expired'
+                        ? 'badge-danger'
+                        : expiryInfo?.status === 'soon'
+                          ? 'badge-warning'
+                          : 'badge-neutral'
+                    }`}
+                    style={{
+                      width: 'fit-content',
+                      fontSize: 10.5,
+                      padding: '2px 7px',
+                    }}
+                  >
+                    {expiryInfo?.status === 'expired'
+                      ? `Expired (${p.expiryDate})`
+                      : expiryInfo?.status === 'soon'
+                        ? `Exp ${expiryInfo.daysRemaining === 0 ? 'today' : `in ${expiryInfo.daysRemaining}d`} (${p.expiryDate})`
+                        : `Exp: ${p.expiryDate}`}
+                  </span>
+                )}
+              </div>
+            );
+          };
+
+          const renderActions = (p: Product, showEditLabel = false) => (
+            <div className="inv-action-group">
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '4px 6px' }}
+                title="Decrease by 1"
+                onClick={() => adjustProductStock(p.id, -1)}
+              >
+                <Minus size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '4px 6px' }}
+                title="Increase by 1"
+                onClick={() => adjustProductStock(p.id, 1)}
+              >
+                <Plus size={12} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '4px 8px' }}
+                onClick={() => openRestock(p)}
+              >
+                Restock
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '4px 6px' }}
+                onClick={() => openEditModal(p)}
+                title="Edit"
+              >
+                <Edit3 size={14} />
+                {showEditLabel && <span>Edit</span>}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: '4px 6px', color: 'var(--danger)' }}
+                title="Delete"
+                onClick={() => {
+                  if (window.confirm(`Remove "${p.name}" from inventory?`)) {
+                    deleteProduct(p.id);
+                  }
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          );
+
+          if (filteredProducts.length === 0) {
+            return (
+              <div className="empty-state">
+                No inventory items found. Click "Add Product" to create one.
+              </div>
+            );
+          }
+
+          if (viewMode === 'horizontal') {
+            return (
+              <div className="table-wrap">
+                <table className="table inv-table">
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Category</th>
+                      <th>Dates (MFD / Exp)</th>
+                      <th className="num">Prices</th>
+                      <th className="num">Profit / Loss</th>
+                      <th className="num">Stock</th>
+                      <th className="num">Stock Value</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProducts.map((p) => {
+                      const d = getDetails(p);
+                      return (
+                        <tr
+                          key={p.id}
+                          className={
+                            d.isOut
+                              ? 'inv-row-out'
+                              : d.isLow
+                                ? 'inv-row-low'
+                                : undefined
+                          }
+                        >
+                          <td>
+                            <div className="inv-product-cell">
+                              <div
+                                className="inv-avatar"
+                                style={{
+                                  background: d.tone.bg,
+                                  color: d.tone.fg,
+                                }}
+                                aria-hidden="true"
+                              >
+                                {(p.name.trim()[0] || 'P').toUpperCase()}
+                              </div>
+                              <div style={{ minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontWeight: 650,
+                                    lineHeight: 1.3,
+                                    color: 'var(--text)',
+                                  }}
+                                >
+                                  {p.name}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    color: 'var(--text-muted)',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  {p.sku ? `${p.sku} · ` : ''}
+                                  {p.unit}
+                                  {p.packUnit &&
+                                  p.unitsPerPack &&
+                                  p.unitsPerPack > 1
+                                    ? ` (1 ${p.packUnit}=${p.unitsPerPack})`
+                                    : ''}
+                                  {p.updatedAt
+                                    ? ` · ${new Date(p.updatedAt).toLocaleDateString()}`
+                                    : ''}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className="inv-cat-pill"
+                              style={{
+                                background: d.tone.bg,
+                                color: d.tone.fg,
+                              }}
+                            >
+                              {p.category}
+                            </span>
+                            {p.subCategory && (
+                              <div className="inv-subcat">
+                                ↳ {p.subCategory}
+                              </div>
+                            )}
+                          </td>
+                          <td className="tabular" style={{ fontSize: 11.5 }}>
+                            {renderDatesBadges(p, d.expiryInfo)}
+                          </td>
+                          <td className="num tabular">
+                            <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                              {formatCurrency(p.sellingPrice, sym)}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--text-muted)',
+                                marginTop: 2,
+                              }}
+                            >
+                              Cost: {formatCurrency(p.costPrice, sym)}
+                              {p.wholesalePrice !== undefined
+                                ? ` · WS: ${formatCurrency(p.wholesalePrice, sym)}`
+                                : ''}
+                            </div>
+                          </td>
+                          <td className="num tabular">
+                            <span
+                              className={`badge ${
+                                d.retailMargin.status === 'loss'
+                                  ? 'badge-danger'
+                                  : d.retailMargin.status === 'profit'
+                                    ? 'badge-success'
+                                    : 'badge-neutral'
+                              }`}
+                            >
+                              {formatMarginBadge(d.retailMargin, sym)}
+                            </span>
+                            {d.wholesaleMargin && (
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  marginTop: 3,
+                                  color:
+                                    d.wholesaleMargin.status === 'loss'
+                                      ? 'var(--danger)'
+                                      : d.wholesaleMargin.status === 'profit'
+                                        ? 'var(--success)'
+                                        : 'var(--text-muted)',
+                                }}
+                              >
+                                WS: {formatMarginBadge(d.wholesaleMargin, sym)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num">
+                            <span
+                              className={`badge tabular ${
+                                d.isOut
+                                  ? 'badge-danger'
+                                  : d.isLow
+                                    ? 'badge-warning'
+                                    : 'badge-success'
+                              }`}
+                            >
+                              {(d.isOut || d.isLow) && (
+                                <AlertTriangle size={11} />
+                              )}
+                              {p.stock} {p.unit}
+                            </span>
+                            <div className="inv-stock-meter" aria-hidden="true">
+                              <div
+                                className="inv-stock-meter-fill"
+                                style={{
+                                  width: `${d.meterPct}%`,
+                                  background: d.isOut
+                                    ? 'var(--danger)'
+                                    : d.isLow
+                                      ? 'var(--warning)'
+                                      : 'var(--success)',
+                                }}
+                              />
+                            </div>
+                            {d.packInfo && (
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--text-muted)',
+                                  marginTop: 3,
+                                }}
+                              >
+                                {d.packInfo}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num tabular">
+                            <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                              {formatCurrency(d.retailStockVal, sym)}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--text-muted)',
+                                marginTop: 2,
+                              }}
+                            >
+                              Cost: {formatCurrency(d.costStockVal, sym)}
+                            </div>
+                          </td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            {renderActions(p)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          }
+
+          if (viewMode === 'vertical') {
+            return (
+              <div className="inv-vertical-grid">
+                {filteredProducts.map((p) => {
+                  const d = getDetails(p);
                   return (
-                    <tr
+                    <div
                       key={p.id}
-                      className={
-                        isOut ? 'inv-row-out' : isLow ? 'inv-row-low' : undefined
-                      }
+                      className={`inv-vertical-card ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
                     >
-                      <td>
-                        <div className="inv-product-cell">
+                      <div className="inv-vertical-header">
+                        <div className="inv-product-cell" style={{ flex: 1 }}>
                           <div
                             className="inv-avatar"
-                            style={{ background: tone.bg, color: tone.fg }}
+                            style={{ background: d.tone.bg, color: d.tone.fg }}
                             aria-hidden="true"
                           >
                             {(p.name.trim()[0] || 'P').toUpperCase()}
                           </div>
                           <div style={{ minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontWeight: 650,
-                                lineHeight: 1.3,
-                                color: 'var(--text)',
-                              }}
-                            >
+                            <div style={{ fontWeight: 700, fontSize: 14 }}>
                               {p.name}
                             </div>
                             <div
@@ -641,496 +1020,357 @@ export function InventoryPage() {
                             >
                               {p.sku ? `${p.sku} · ` : ''}
                               {p.unit}
-                              {p.packUnit &&
-                              p.unitsPerPack &&
-                              p.unitsPerPack > 1
-                                ? ` (1 ${p.packUnit}=${p.unitsPerPack})`
-                                : ''}
                               {p.updatedAt
                                 ? ` · ${new Date(p.updatedAt).toLocaleDateString()}`
                                 : ''}
                             </div>
                           </div>
                         </div>
-                      </td>
-                      <td>
-                        <span
-                          className="inv-cat-pill"
-                          style={{ background: tone.bg, color: tone.fg }}
-                        >
-                          {p.category}
-                        </span>
-                        {p.subCategory && (
-                          <div className="inv-subcat">↳ {p.subCategory}</div>
-                        )}
-                      </td>
-                      <td className="tabular" style={{ fontSize: 11.5 }}>
-                        {!p.mfdDate && !p.expiryDate ? (
-                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                        ) : (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 4,
-                            }}
-                          >
-                            {p.mfdDate && (
-                              <span className="inv-date-chip">
-                                <Calendar size={11} />
-                                MFD: {p.mfdDate}
-                              </span>
-                            )}
-                            {p.expiryDate && (
-                              <span
-                                className={`badge ${
-                                  expiryInfo?.status === 'expired'
-                                    ? 'badge-danger'
-                                    : expiryInfo?.status === 'soon'
-                                      ? 'badge-warning'
-                                      : 'badge-neutral'
-                                }`}
-                                style={{
-                                  width: 'fit-content',
-                                  fontSize: 10.5,
-                                  padding: '2px 7px',
-                                }}
-                              >
-                                {expiryInfo?.status === 'expired'
-                                  ? `Expired (${p.expiryDate})`
-                                  : expiryInfo?.status === 'soon'
-                                    ? `Exp ${expiryInfo.daysRemaining === 0 ? 'today' : `in ${expiryInfo.daysRemaining}d`} (${p.expiryDate})`
-                                    : `Exp: ${p.expiryDate}`}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="num tabular">
-                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                          {formatCurrency(p.sellingPrice, sym)}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: 'var(--text-muted)',
-                            marginTop: 2,
-                          }}
-                        >
-                          Cost: {formatCurrency(p.costPrice, sym)}
-                          {p.wholesalePrice !== undefined
-                            ? ` · WS: ${formatCurrency(p.wholesalePrice, sym)}`
-                            : ''}
-                        </div>
-                      </td>
-                      <td className="num tabular">
-                        <span
-                          className={`badge ${
-                            retailMargin.status === 'loss'
-                              ? 'badge-danger'
-                              : retailMargin.status === 'profit'
-                                ? 'badge-success'
-                                : 'badge-neutral'
-                          }`}
-                        >
-                          {formatMarginBadge(retailMargin, sym)}
-                        </span>
-                        {wholesaleMargin && (
-                          <div
-                            style={{
-                              fontSize: 11,
-                              marginTop: 3,
-                              color:
-                                wholesaleMargin.status === 'loss'
-                                  ? 'var(--danger)'
-                                  : wholesaleMargin.status === 'profit'
-                                    ? 'var(--success)'
-                                    : 'var(--text-muted)',
-                            }}
-                          >
-                            WS: {formatMarginBadge(wholesaleMargin, sym)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="num">
                         <span
                           className={`badge tabular ${
-                            isOut
+                            d.isOut
                               ? 'badge-danger'
-                              : isLow
+                              : d.isLow
                                 ? 'badge-warning'
                                 : 'badge-success'
                           }`}
                         >
-                          {(isOut || isLow) && <AlertTriangle size={11} />}
+                          {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
+                          {p.stock} {p.unit}
+                        </span>
+                      </div>
+
+                      <table className="inv-vertical-table">
+                        <tbody>
+                          <tr>
+                            <th>Category</th>
+                            <td>
+                              <span
+                                className="inv-cat-pill"
+                                style={{
+                                  background: d.tone.bg,
+                                  color: d.tone.fg,
+                                }}
+                              >
+                                {p.category}
+                              </span>
+                              {p.subCategory && (
+                                <span
+                                  style={{
+                                    marginLeft: 8,
+                                    fontSize: 12,
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  ↳ {p.subCategory}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th>MFD / Expiry</th>
+                            <td className="tabular">
+                              {renderDatesBadges(p, d.expiryInfo)}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th>Prices</th>
+                            <td className="tabular">
+                              <strong>
+                                {formatCurrency(p.sellingPrice, sym)}
+                              </strong>{' '}
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                (Cost: {formatCurrency(p.costPrice, sym)}
+                                {p.wholesalePrice !== undefined
+                                  ? ` · WS: ${formatCurrency(p.wholesalePrice, sym)}`
+                                  : ''}
+                                )
+                              </span>
+                            </td>
+                          </tr>
+                          <tr>
+                            <th>Profit / Loss</th>
+                            <td className="tabular">
+                              <span
+                                className={`badge ${
+                                  d.retailMargin.status === 'loss'
+                                    ? 'badge-danger'
+                                    : d.retailMargin.status === 'profit'
+                                      ? 'badge-success'
+                                      : 'badge-neutral'
+                                }`}
+                              >
+                                {formatMarginBadge(d.retailMargin, sym)}
+                              </span>
+                              {d.wholesaleMargin && (
+                                <span
+                                  style={{
+                                    marginLeft: 8,
+                                    fontSize: 11.5,
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  WS: {formatMarginBadge(d.wholesaleMargin, sym)}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th>Stock</th>
+                            <td className="tabular">
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <strong>
+                                  {p.stock} {p.unit}
+                                </strong>
+                                {d.packInfo && (
+                                  <span
+                                    style={{
+                                      fontSize: 11.5,
+                                      color: 'var(--text-muted)',
+                                    }}
+                                  >
+                                    ({d.packInfo})
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                          <tr>
+                            <th>Stock Value</th>
+                            <td className="tabular">
+                              <strong>
+                                {formatCurrency(d.retailStockVal, sym)}
+                              </strong>{' '}
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                (Cost: {formatCurrency(d.costStockVal, sym)})
+                              </span>
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      <div className="inv-vertical-footer">
+                        <span
+                          style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
+                        >
+                          Quick actions
+                        </span>
+                        {renderActions(p, true)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          return (
+            <div className="inv-cards-grid">
+              {filteredProducts.map((p) => {
+                const d = getDetails(p);
+                return (
+                  <div
+                    key={p.id}
+                    className={`inv-mobile-card ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                      }}
+                    >
+                      <div className="inv-product-cell" style={{ flex: 1 }}>
+                        <div
+                          className="inv-avatar"
+                          style={{ background: d.tone.bg, color: d.tone.fg }}
+                          aria-hidden="true"
+                        >
+                          {(p.name.trim()[0] || 'P').toUpperCase()}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14 }}>
+                            {p.name}
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              flexWrap: 'wrap',
+                              marginTop: 4,
+                            }}
+                          >
+                            <span
+                              className="inv-cat-pill"
+                              style={{
+                                background: d.tone.bg,
+                                color: d.tone.fg,
+                                fontSize: 10.5,
+                                padding: '2px 7px',
+                              }}
+                            >
+                              {p.category}
+                              {p.subCategory ? ` / ${p.subCategory}` : ''}
+                            </span>
+                            {p.sku && (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--text-muted)',
+                                }}
+                              >
+                                {p.sku}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <span
+                          className={`badge tabular ${
+                            d.isOut
+                              ? 'badge-danger'
+                              : d.isLow
+                                ? 'badge-warning'
+                                : 'badge-success'
+                          }`}
+                        >
+                          {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
                           {p.stock} {p.unit}
                         </span>
                         <div className="inv-stock-meter" aria-hidden="true">
                           <div
                             className="inv-stock-meter-fill"
                             style={{
-                              width: `${meterPct}%`,
-                              background: isOut
+                              width: `${d.meterPct}%`,
+                              background: d.isOut
                                 ? 'var(--danger)'
-                                : isLow
+                                : d.isLow
                                   ? 'var(--warning)'
                                   : 'var(--success)',
                             }}
                           />
                         </div>
-                        {packInfo && (
+                        {d.packInfo && (
                           <div
                             style={{
-                              fontSize: 11,
+                              fontSize: 10.5,
                               color: 'var(--text-muted)',
                               marginTop: 3,
                             }}
                           >
-                            {packInfo}
+                            {d.packInfo}
                           </div>
                         )}
-                      </td>
-                      <td className="num tabular">
-                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                          {formatCurrency(retailStockVal, sym)}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: 'var(--text-muted)',
-                            marginTop: 2,
-                          }}
-                        >
-                          Cost: {formatCurrency(costStockVal, sym)}
-                        </div>
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div className="inv-action-group">
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '4px 6px' }}
-                            title="Decrease by 1"
-                            onClick={() => adjustProductStock(p.id, -1)}
-                          >
-                            <Minus size={12} />
-                          </button>
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '4px 6px' }}
-                            title="Increase by 1"
-                            onClick={() => adjustProductStock(p.id, 1)}
-                          >
-                            <Plus size={12} />
-                          </button>
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '4px 8px' }}
-                            onClick={() => {
-                              setRestockTarget(p);
-                              const hasPack = Boolean(
-                                p.packUnit &&
-                                  p.unitsPerPack &&
-                                  p.unitsPerPack > 1,
-                              );
-                              setRestockByPack(hasPack);
-                              setRestockQty(hasPack ? '1' : '10');
-                            }}
-                          >
-                            Restock
-                          </button>
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '4px 6px' }}
-                            onClick={() => openEditModal(p)}
-                            title="Edit"
-                          >
-                            <Edit3 size={14} />
-                          </button>
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '4px 6px', color: 'var(--danger)' }}
-                            title="Delete"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Remove "${p.name}" from inventory?`,
-                                )
-                              ) {
-                                deleteProduct(p.id);
-                              }
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                      </div>
+                    </div>
 
-        {/* Mobile-friendly card list (zero horizontal scroll) */}
-        <div className="inv-mobile-list">
-          {filteredProducts.length === 0 ? (
-            <div className="empty-state">
-              No inventory items found. Click "Add Product" to create one.
-            </div>
-          ) : (
-            filteredProducts.map((p) => {
-              const retailMargin = computeProfitMargin(
-                p.costPrice,
-                p.sellingPrice,
-              );
-              const wholesaleMargin =
-                p.wholesalePrice !== undefined
-                  ? computeProfitMargin(p.costPrice, p.wholesalePrice)
-                  : null;
-              const positiveStock = Math.max(0, p.stock);
-              const retailStockVal = roundMoney(positiveStock * p.sellingPrice);
-              const costStockVal = roundMoney(positiveStock * p.costPrice);
-              const packInfo = formatPackBreakdown(p);
-              const expiryInfo = getExpiryStatus(p.expiryDate);
-              const tone = getCategoryTone(p.category || 'General');
-              const isOut = p.stock <= 0;
-              const isLow = !isOut && p.stock <= p.lowStockThreshold;
-
-              return (
-                <div
-                  key={p.id}
-                  className={`inv-mobile-card ${isOut ? 'out' : isLow ? 'low' : ''}`}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'flex-start',
-                      gap: 8,
-                    }}
-                  >
-                    <div className="inv-product-cell" style={{ flex: 1 }}>
+                    {(p.mfdDate || p.expiryDate) && (
                       <div
-                        className="inv-avatar"
-                        style={{ background: tone.bg, color: tone.fg }}
-                        aria-hidden="true"
+                        style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
                       >
-                        {(p.name.trim()[0] || 'P').toUpperCase()}
+                        {renderDatesBadges(p, d.expiryInfo)}
                       </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 14 }}>
-                          {p.name}
-                        </div>
+                    )}
+
+                    <div className="inv-mobile-metrics tabular">
+                      <div>
                         <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            flexWrap: 'wrap',
-                            marginTop: 4,
-                          }}
+                          style={{ color: 'var(--text-muted)', fontSize: 11 }}
                         >
-                          <span
-                            className="inv-cat-pill"
+                          Retail / Cost
+                        </div>
+                        <div>
+                          <strong>
+                            {formatCurrency(p.sellingPrice, sym)}
+                          </strong>{' '}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            / {formatCurrency(p.costPrice, sym)}
+                          </span>
+                        </div>
+                        {p.wholesalePrice !== undefined && (
+                          <div
                             style={{
-                              background: tone.bg,
-                              color: tone.fg,
-                              fontSize: 10.5,
-                              padding: '2px 7px',
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
                             }}
                           >
-                            {p.category}
-                            {p.subCategory ? ` / ${p.subCategory}` : ''}
-                          </span>
-                          {p.sku && (
-                            <span
-                              style={{ fontSize: 11, color: 'var(--text-muted)' }}
-                            >
-                              {p.sku}
-                            </span>
-                          )}
-                          {p.mfdDate && (
-                            <span className="inv-date-chip">
-                              <Calendar size={10} />
-                              MFD: {p.mfdDate}
-                            </span>
-                          )}
-                          {p.expiryDate && (
-                            <span
-                              className={`badge ${
-                                expiryInfo?.status === 'expired'
-                                  ? 'badge-danger'
-                                  : expiryInfo?.status === 'soon'
-                                    ? 'badge-warning'
-                                    : 'badge-neutral'
-                              }`}
-                              style={{ fontSize: 10, padding: '1px 6px' }}
-                            >
-                              {expiryInfo?.status === 'expired'
-                                ? `Expired (${p.expiryDate})`
-                                : `Exp: ${p.expiryDate}`}
-                            </span>
-                          )}
-                        </div>
+                            WS: {formatCurrency(p.wholesalePrice, sym)}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <span
-                        className={`badge tabular ${
-                          isOut
-                            ? 'badge-danger'
-                            : isLow
-                              ? 'badge-warning'
-                              : 'badge-success'
-                        }`}
-                      >
-                        {(isOut || isLow) && <AlertTriangle size={11} />}
-                        {p.stock} {p.unit}
-                      </span>
-                      {packInfo && (
+                      <div style={{ textAlign: 'right' }}>
                         <div
-                          style={{
-                            fontSize: 10.5,
-                            color: 'var(--text-muted)',
-                            marginTop: 2,
-                          }}
+                          style={{ color: 'var(--text-muted)', fontSize: 11 }}
                         >
-                          {packInfo}
+                          Stock Value
                         </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="inv-mobile-metrics tabular">
-                    <div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                        Retail / Cost
-                      </div>
-                      <div>
-                        <strong>{formatCurrency(p.sellingPrice, sym)}</strong>{' '}
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          / {formatCurrency(p.costPrice, sym)}
-                        </span>
-                      </div>
-                      {p.wholesalePrice !== undefined && (
+                        <div>
+                          <strong>
+                            {formatCurrency(d.retailStockVal, sym)}
+                          </strong>
+                        </div>
                         <div
-                          style={{ fontSize: 11, color: 'var(--text-secondary)' }}
+                          style={{ fontSize: 11, color: 'var(--text-muted)' }}
                         >
-                          WS: {formatCurrency(p.wholesalePrice, sym)}
+                          Cost: {formatCurrency(d.costStockVal, sym)}
                         </div>
-                      )}
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                        Stock Value
                       </div>
-                      <div>
-                        <strong>{formatCurrency(retailStockVal, sym)}</strong>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        Cost: {formatCurrency(costStockVal, sym)}
-                      </div>
-                    </div>
-                    <div style={{ gridColumn: '1 / -1' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                        Profit / Loss:{' '}
-                      </span>
-                      <strong
-                        style={{
-                          color:
-                            retailMargin.status === 'loss'
-                              ? 'var(--danger)'
-                              : retailMargin.status === 'profit'
-                                ? 'var(--success)'
-                                : 'var(--text-muted)',
-                        }}
-                      >
-                        {formatMarginBadge(retailMargin, sym)}
-                      </strong>
-                      {wholesaleMargin && (
+                      <div style={{ gridColumn: '1 / -1' }}>
                         <span
+                          style={{ color: 'var(--text-muted)', fontSize: 11 }}
+                        >
+                          Profit / Loss:{' '}
+                        </span>
+                        <strong
                           style={{
-                            marginLeft: 8,
-                            fontSize: 11,
-                            color: 'var(--text-secondary)',
+                            color:
+                              d.retailMargin.status === 'loss'
+                                ? 'var(--danger)'
+                                : d.retailMargin.status === 'profit'
+                                  ? 'var(--success)'
+                                  : 'var(--text-muted)',
                           }}
                         >
-                          (WS: {formatMarginBadge(wholesaleMargin, sym)})
-                        </span>
-                      )}
+                          {formatMarginBadge(d.retailMargin, sym)}
+                        </strong>
+                        {d.wholesaleMargin && (
+                          <span
+                            style={{
+                              marginLeft: 8,
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            (WS: {formatMarginBadge(d.wholesaleMargin, sym)})
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: 5 }}>
-                      <button
-                        className="btn btn-sm"
-                        style={{ padding: '4px 8px' }}
-                        onClick={() => adjustProductStock(p.id, -1)}
-                      >
-                        <Minus size={12} />
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        style={{ padding: '4px 8px' }}
-                        onClick={() => adjustProductStock(p.id, 1)}
-                      >
-                        <Plus size={12} />
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setRestockTarget(p);
-                          const hasPack = Boolean(
-                            p.packUnit &&
-                              p.unitsPerPack &&
-                              p.unitsPerPack > 1,
-                          );
-                          setRestockByPack(hasPack);
-                          setRestockQty(hasPack ? '1' : '10');
-                        }}
-                      >
-                        Restock
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => openEditModal(p)}
-                      >
-                        <Edit3 size={13} />
-                        Edit
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        style={{ color: 'var(--danger)' }}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Remove "${p.name}" from inventory?`,
-                            )
-                          ) {
-                            deleteProduct(p.id);
-                          }
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                      }}
+                    >
+                      {renderActions(p, true)}
                     </div>
                   </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Add / Edit Product Modal */}
