@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Database,
   LayoutDashboard,
   LogOut,
+  Moon,
   Package,
   Plus,
   RefreshCw,
   Settings,
   ShoppingCart,
   Store,
+  Sun,
 } from 'lucide-react';
 import { ShopProvider, useShop } from './store/ShopContext';
 import { formatCurrency, getTotalOutstandingDebt } from './store/shopLogic';
@@ -51,6 +53,24 @@ const ROUTE_META: Record<
   },
 };
 
+const THEME_STORAGE_KEY = 'shopledger_theme';
+
+function getInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+    if (
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    ) {
+      return 'dark';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'light';
+}
+
 function ShopAppShell() {
   const {
     state,
@@ -62,6 +82,19 @@ function ShopAppShell() {
     logout,
   } = useShop();
   const [route, setRoute] = useState<AppRoute>('dashboard');
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () =>
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const totalDebt = useMemo(() => getTotalOutstandingDebt(state), [state]);
   const lowStockCount = useMemo(
@@ -257,6 +290,29 @@ function ShopAppShell() {
             <p className="topbar-subtitle">{meta.subtitle}</p>
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              title={
+                theme === 'light'
+                  ? 'Switch to Night (Dark) Theme'
+                  : 'Switch to Day (Light) Theme'
+              }
+              aria-label="Toggle day and night theme"
+            >
+              {theme === 'light' ? (
+                <>
+                  <Moon size={14} />
+                  <span>Night</span>
+                </>
+              ) : (
+                <>
+                  <Sun size={14} />
+                  <span>Day</span>
+                </>
+              )}
+            </button>
             {route !== 'billing' && (
               <button
                 className="btn btn-primary"

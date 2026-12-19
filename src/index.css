@@ -1,9 +1,16 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
+  color-scheme: light;
   --bg: #f4f6f8;
   --surface: #ffffff;
   --surface-subtle: #f8fafc;
+  --surface-elevated: #f1f5f9;
+  --row-hover: #f0fdfa;
+  --table-head-bg: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  --toolbar-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --showcase-bg: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  --meter-track: #e2e8f0;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
   --text: #0f172a;
@@ -27,10 +34,82 @@
   --success-soft: #dcfce7;
   --success-ink: #166534;
 
+  --neutral-bg: #e2e8f0;
+  --neutral-fg: #334155;
+  --receipt-bg: #ffffff;
+
+  --tone-0-bg: #ccfbf1;
+  --tone-0-fg: #0f766e;
+  --tone-1-bg: #e0e7ff;
+  --tone-1-fg: #3730a3;
+  --tone-2-bg: #fef3c7;
+  --tone-2-fg: #92400e;
+  --tone-3-bg: #dcfce7;
+  --tone-3-fg: #166534;
+  --tone-4-bg: #fce7f3;
+  --tone-4-fg: #9d174d;
+  --tone-5-bg: #e0f2fe;
+  --tone-5-fg: #075985;
+
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07);
   --radius: 10px;
   --radius-sm: 7px;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #182234;
+  --surface-elevated: #1e293b;
+  --row-hover: rgba(20, 184, 166, 0.12);
+  --table-head-bg: linear-gradient(180deg, #182234 0%, #131c2e 100%);
+  --toolbar-bg: linear-gradient(180deg, #111827 0%, #162032 100%);
+  --showcase-bg: linear-gradient(180deg, #0f172a 0%, #111827 100%);
+  --meter-track: #273449;
+  --border: #243045;
+  --border-strong: #334155;
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --primary: #14b8a6;
+  --primary-hover: #0d9488;
+  --primary-soft: rgba(20, 184, 166, 0.18);
+  --primary-ink: #5eead4;
+
+  --danger: #f87171;
+  --danger-soft: rgba(239, 68, 68, 0.18);
+  --danger-ink: #fca5a5;
+
+  --warning: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.18);
+  --warning-ink: #fde68a;
+
+  --success: #4ade80;
+  --success-soft: rgba(34, 197, 94, 0.18);
+  --success-ink: #86efac;
+
+  --neutral-bg: #243045;
+  --neutral-fg: #cbd5e1;
+  --receipt-bg: #182234;
+
+  --tone-0-bg: rgba(20, 184, 166, 0.18);
+  --tone-0-fg: #5eead4;
+  --tone-1-bg: rgba(129, 140, 248, 0.2);
+  --tone-1-fg: #a5b4fc;
+  --tone-2-bg: rgba(245, 158, 11, 0.2);
+  --tone-2-fg: #fcd34d;
+  --tone-3-bg: rgba(34, 197, 94, 0.18);
+  --tone-3-fg: #86efac;
+  --tone-4-bg: rgba(244, 114, 182, 0.2);
+  --tone-4-fg: #f9a8d4;
+  --tone-5-bg: rgba(56, 189, 248, 0.2);
+  --tone-5-fg: #7dd3fc;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -376,7 +455,7 @@ body,
 }
 
 .customer-row.active {
-  background: #f0fdfa;
+  background: var(--row-hover);
   border-left: 3px solid var(--primary);
 }
 
@@ -501,8 +580,8 @@ body,
 }
 
 .badge-neutral {
-  background: #e2e8f0;
-  color: #334155;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
 }
 
 /* Tables */
@@ -545,7 +624,7 @@ body,
 }
 
 .table tbody tr:hover td {
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 /* Inventory KPI & Visual Polish */
@@ -606,7 +685,7 @@ body,
 
 .inv-toolbar {
   padding: 16px 18px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -640,30 +719,94 @@ body,
   border-radius: 999px;
 }
 
-/* Inventory responsive layout: compact multi-col table on desktop, card stack on tablet/mobile */
+/* Inventory Horizontal Table — Crisp Single-Line Alignment */
 .inv-table {
   width: 100%;
   table-layout: auto;
 }
 
 .inv-table thead th {
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  background: var(--table-head-bg);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   border-bottom: 1px solid var(--border-strong);
-  padding: 12px 10px;
+  padding: 12px 11px;
   white-space: nowrap;
 }
 
 .inv-table td {
-  padding: 12px 10px;
+  padding: 11px;
+  white-space: nowrap;
+  vertical-align: middle;
   transition: background-color 0.14s ease;
 }
 
+.inv-table tbody tr:nth-child(even) td {
+  background: rgba(148, 163, 184, 0.04);
+}
+
 .inv-table tbody tr:hover td {
-  background: #f0fdfa;
+  background: var(--row-hover);
+}
+
+.inv-inline-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.inv-inline-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.inv-tone-0 {
+  background: var(--tone-0-bg);
+  color: var(--tone-0-fg);
+}
+.inv-tone-1 {
+  background: var(--tone-1-bg);
+  color: var(--tone-1-fg);
+}
+.inv-tone-2 {
+  background: var(--tone-2-bg);
+  color: var(--tone-2-fg);
+}
+.inv-tone-3 {
+  background: var(--tone-3-bg);
+  color: var(--tone-3-fg);
+}
+.inv-tone-4 {
+  background: var(--tone-4-bg);
+  color: var(--tone-4-fg);
+}
+.inv-tone-5 {
+  background: var(--tone-5-bg);
+  color: var(--tone-5-fg);
+}
+
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  background: var(--surface-elevated);
+  border-color: var(--primary);
 }
 
 .inv-row-low td:first-child {
@@ -730,7 +873,7 @@ body,
   width: 58px;
   height: 4px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: var(--meter-track);
   margin-left: auto;
   margin-top: 5px;
   overflow: hidden;
@@ -805,7 +948,7 @@ body,
   grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
   gap: 14px;
   padding: 16px;
-  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  background: var(--showcase-bg);
 }
 
 .inv-mobile-card {
@@ -852,7 +995,7 @@ body,
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 14px;
   padding: 16px;
-  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  background: var(--showcase-bg);
 }
 
 .inv-vertical-card {
@@ -880,7 +1023,7 @@ body,
   justify-content: space-between;
   gap: 10px;
   padding: 12px 14px;
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  background: var(--table-head-bg);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1241,7 +1384,7 @@ body,
 
 /* Receipt */
 .receipt-sheet {
-  background: #ffffff;
+  background: var(--receipt-bg);
   border: 1px dashed var(--border-strong);
   border-radius: 8px;
   padding: 18px;
