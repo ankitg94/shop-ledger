@@ -1155,6 +1155,26 @@ body,
   flex-wrap: wrap;
 }
 
+.inv-section-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.money-mobile-list {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .money-desktop-table {
+    display: none;
+  }
+  .money-mobile-list {
+    display: grid;
+  }
+}
+
 @media (max-width: 600px) {
   .inv-toolbar {
     padding: 12px;

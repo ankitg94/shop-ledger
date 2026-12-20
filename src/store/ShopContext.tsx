@@ -8,6 +8,7 @@ import React, {
 import type {
   Customer,
   Invoice,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -66,6 +67,10 @@ interface ShopContextValue {
     paymentMethod?: PaymentMethod;
     note: string;
   }) => Promise<void>;
+  addOrUpdateMoneyRecord: (
+    record: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ) => Promise<MoneyRecord>;
+  deleteMoneyRecord: (recordId: string) => Promise<void>;
   updateSettings: (partial: Partial<ShopSettings>) => Promise<void>;
   importBackup: (rawJson: string) => Promise<void>;
   resetToEmpty: () => Promise<void>;
@@ -283,6 +288,27 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addOrUpdateMoneyRecord = async (
+    input: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ): Promise<MoneyRecord> => {
+    try {
+      const res = await api.upsertMoneyRecord(input);
+      setState(res.state);
+      return res.record;
+    } catch (err) {
+      return handleApiError(err);
+    }
+  };
+
+  const deleteMoneyRecord = async (recordId: string) => {
+    try {
+      const res = await api.deleteMoneyRecord(recordId);
+      setState(res.state);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
   const updateSettings = async (partial: Partial<ShopSettings>) => {
     try {
       const res = await api.updateSettings(partial);
@@ -342,6 +368,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         addOrUpdateCustomer,
         deleteCustomer,
         addDebtEntry,
+        addOrUpdateMoneyRecord,
+        deleteMoneyRecord,
         updateSettings,
         importBackup,
         resetToEmpty,

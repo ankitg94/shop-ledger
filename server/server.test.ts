@@ -5,6 +5,7 @@ import type {
   Customer,
   DebtTransaction,
   Invoice,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -16,6 +17,7 @@ import {
   generateId,
   recordCustomerDebtEntry,
   roundMoney,
+  sanitizeMoneyRecordInput,
   sanitizeProductInput,
 } from '../src/store/shopLogic.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
@@ -288,6 +290,24 @@ class MemoryShopStore implements ShopStore {
     return this.state.debtTransactions[0];
   }
 
+  async upsertMoneyRecord(
+    input: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ): Promise<MoneyRecord> {
+    const clean = sanitizeMoneyRecordInput(input);
+    const list = this.state.moneyRecords ?? [];
+    const idx = list.findIndex((r) => r.id === clean.id);
+    if (idx >= 0) list[idx] = clean;
+    else list.unshift(clean);
+    this.state.moneyRecords = list;
+    return clean;
+  }
+
+  async deleteMoneyRecord(recordId: string): Promise<void> {
+    this.state.moneyRecords = (this.state.moneyRecords ?? []).filter(
+      (r) => r.id !== recordId,
+    );
+  }
+
   async createBill(input: CheckoutInput): Promise<Invoice> {
     const res = createInvoiceAndUpdateState(this.state, input);
     this.state = res.state;
@@ -554,5 +574,72 @@ describe('ShopLedger Auth & API', () => {
       body: JSON.stringify({ username: 'owner', password: '9876' }),
     });
     expect(loginRes.status).toBe(200);
+  });
+
+  it('creates, updates, and deletes asset/liability money records', async () => {
+    const { store, server, baseUrl } = await startTestServer();
+    cleanups.push(
+      () =>
+        new Promise((resolve) => {
+          server.close(async () => {
+            await store.close();
+            resolve();
+          });
+        }),
+    );
+
+    const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'owner', password: '1234' }),
+    });
+    expect(setupRes.status).toBe(201);
+    const cookie = setupRes.headers.get('set-cookie')!;
+
+    // Reject unauthenticated access
+    const unauthRes = await fetch(`${baseUrl}/api/money-records`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(unauthRes.status).toBe(401);
+
+    // Create an asset investment record
+    const createRes = await fetch(`${baseUrl}/api/money-records`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        type: 'asset',
+        title: 'Owner Cash Investment',
+        category: 'Capital / Investment',
+        amount: 25000,
+        date: '2026-12-20',
+        notes: 'Added to shop drawer',
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const createdJson = await createRes.json();
+    expect(createdJson.record.title).toBe('Owner Cash Investment');
+    expect(
+      createdJson.state.moneyRecords.some(
+        (r: MoneyRecord) => r.id === createdJson.record.id,
+      ),
+    ).toBe(true);
+
+    // Delete the record
+    const delRes = await fetch(
+      `${baseUrl}/api/money-records/${encodeURIComponent(createdJson.record.id)}`,
+      {
+        method: 'DELETE',
+        headers: { Cookie: cookie },
+      },
+    );
+    expect(delRes.status).toBe(200);
+    const delJson = await delRes.json();
+    expect(
+      delJson.state.moneyRecords.some(
+        (r: MoneyRecord) => r.id === createdJson.record.id,
+      ),
+    ).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateCheckoutTotals,
+  computeFinancialSummary,
   computeInvoiceProfit,
   computePackRateFromUnit,
   computeProfitMargin,
@@ -14,6 +15,7 @@ import {
   getTotalOutstandingDebt,
   parseAndValidateBackup,
   recordCustomerDebtEntry,
+  sanitizeMoneyRecordInput,
   sanitizeProductInput,
   sortProducts,
 } from './shopLogic';
@@ -387,5 +389,91 @@ describe('shopLogic', () => {
     });
     expect(invoice.items[0].unitPrice).toBe(1000);
     expect(invoice.total).toBe(1000);
+  });
+
+  it('validates assets/liabilities records and computes shop net capital', () => {
+    const asset = sanitizeMoneyRecordInput({
+      type: 'asset',
+      title: 'Shop Opening Investment',
+      category: 'Capital / Investment',
+      amount: 50000,
+      date: '2026-12-01',
+      notes: 'Initial cash',
+    });
+    expect(asset.type).toBe('asset');
+    expect(asset.amount).toBe(50000);
+
+    const liability = sanitizeMoneyRecordInput({
+      type: 'liability',
+      title: 'Wholesaler Credit',
+      category: 'Supplier Payable',
+      amount: 12000,
+      date: '2026-12-10',
+      notes: '',
+    });
+    expect(liability.type).toBe('liability');
+
+    expect(() =>
+      sanitizeMoneyRecordInput({
+        type: 'asset',
+        title: '  ',
+        category: 'Cash',
+        amount: 100,
+        date: '2026-12-10',
+        notes: '',
+      }),
+    ).toThrow(/Title is required/i);
+
+    expect(() =>
+      sanitizeMoneyRecordInput({
+        type: 'liability',
+        title: 'Loan',
+        category: 'Loan',
+        amount: -50,
+        date: '2026-12-10',
+        notes: '',
+      }),
+    ).toThrow(/zero or greater/i);
+
+    const state = createEmptyState();
+    state.products.push(
+      sanitizeProductInput({
+        name: 'Rice',
+        sku: 'R-1',
+        category: 'Groceries',
+        unit: 'kg',
+        costPrice: 50,
+        sellingPrice: 60,
+        stock: 20, // stock cost = 1000, retail = 1200
+        lowStockThreshold: 5,
+      }),
+    );
+    state.customers.push({
+      id: 'c1',
+      name: 'Customer',
+      phone: '',
+      address: '',
+      notes: '',
+      creditLimit: 0,
+      createdAt: new Date().toISOString(),
+    });
+    state.debtTransactions.push({
+      id: 'tx1',
+      customerId: 'c1',
+      type: 'adjustment_add',
+      amount: 500,
+      note: 'Udhar',
+      createdAt: new Date().toISOString(),
+    });
+    state.moneyRecords.push(asset, liability);
+
+    const summary = computeFinancialSummary(state);
+    expect(summary.stockCostValue).toBe(1000);
+    expect(summary.stockRetailValue).toBe(1200);
+    expect(summary.customerReceivables).toBe(500);
+    expect(summary.totalAssets).toBe(50000);
+    expect(summary.totalLiabilities).toBe(12000);
+    expect(summary.grossBusinessValue).toBe(51500);
+    expect(summary.netShopCapital).toBe(39500);
   });
 });

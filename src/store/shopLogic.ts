@@ -5,6 +5,7 @@ import type {
   InvoiceItem,
   InvoicePaymentMode,
   InvoiceStatus,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -54,6 +55,7 @@ export function createEmptyState(settings: Partial<ShopSettings> = {}): ShopStat
     customers: [],
     debtTransactions: [],
     invoices: [],
+    moneyRecords: [],
   };
 }
 
@@ -278,6 +280,39 @@ export function createDemoState(): ShopState {
     },
   ];
 
+  const moneyRecords: MoneyRecord[] = [
+    {
+      id: 'mr_cap',
+      type: 'asset',
+      title: 'Shop Capital Investment',
+      category: 'Capital / Investment',
+      amount: 50000,
+      date: getLocalTodayYmd(new Date(now - 7 * 24 * 3600 * 1000)),
+      notes: 'Owner opening shop investment',
+      updatedAt: daysAgo(7),
+    },
+    {
+      id: 'mr_cash',
+      type: 'asset',
+      title: 'Cash in Counter & Bank',
+      category: 'Cash & Bank',
+      amount: 8500,
+      date: getLocalTodayYmd(new Date(now)),
+      notes: 'Available liquid cash balance',
+      updatedAt: hoursAgo(2),
+    },
+    {
+      id: 'mr_sup',
+      type: 'liability',
+      title: 'Wholesaler Stock Payable',
+      category: 'Supplier Payable',
+      amount: 12000,
+      date: getLocalTodayYmd(new Date(now - 2 * 24 * 3600 * 1000)),
+      notes: 'Pending mandi wholesaler invoice',
+      updatedAt: daysAgo(2),
+    },
+  ];
+
   return {
     version: STORE_VERSION,
     settings: {
@@ -288,6 +323,7 @@ export function createDemoState(): ShopState {
     customers,
     debtTransactions,
     invoices,
+    moneyRecords,
   };
 }
 
@@ -811,6 +847,85 @@ export function computeInvoiceProfit(invoice: Invoice): number {
   return roundMoney(netRevenue - cost);
 }
 
+export interface FinancialSummary {
+  stockCostValue: number;
+  stockRetailValue: number;
+  customerReceivables: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  grossBusinessValue: number;
+  netShopCapital: number;
+}
+
+export function computeFinancialSummary(state: ShopState): FinancialSummary {
+  let stockCostValue = 0;
+  let stockRetailValue = 0;
+  for (const p of state.products) {
+    const qty = Math.max(0, Number(p.stock) || 0);
+    stockCostValue += qty * (Number(p.costPrice) || 0);
+    stockRetailValue += qty * (Number(p.sellingPrice) || 0);
+  }
+  stockCostValue = roundMoney(stockCostValue);
+  stockRetailValue = roundMoney(stockRetailValue);
+
+  const customerReceivables = getTotalOutstandingDebt(state);
+
+  let totalAssets = 0;
+  let totalLiabilities = 0;
+  for (const r of state.moneyRecords ?? []) {
+    const amt = Math.max(0, roundMoney(Number(r.amount) || 0));
+    if (r.type === 'asset') totalAssets += amt;
+    else if (r.type === 'liability') totalLiabilities += amt;
+  }
+  totalAssets = roundMoney(totalAssets);
+  totalLiabilities = roundMoney(totalLiabilities);
+
+  const grossBusinessValue = roundMoney(
+    stockCostValue + customerReceivables + totalAssets,
+  );
+  const netShopCapital = roundMoney(grossBusinessValue - totalLiabilities);
+
+  return {
+    stockCostValue,
+    stockRetailValue,
+    customerReceivables,
+    totalAssets,
+    totalLiabilities,
+    grossBusinessValue,
+    netShopCapital,
+  };
+}
+
+export function sanitizeMoneyRecordInput(
+  input: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+): MoneyRecord {
+  if (input.type !== 'asset' && input.type !== 'liability') {
+    throw new Error('Record type must be either asset or liability.');
+  }
+  if (!input.title || !input.title.trim()) {
+    throw new Error('Title is required.');
+  }
+  const cleanAmount = roundMoney(Number(input.amount));
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 0) {
+    throw new Error('Amount must be zero or greater.');
+  }
+  const cleanDate =
+    sanitizeOptionalDate(input.date, 'Record date') ?? getLocalTodayYmd();
+
+  return {
+    id: input.id || generateId('mr'),
+    type: input.type,
+    title: input.title.trim(),
+    category:
+      (input.category ?? '').trim() ||
+      (input.type === 'asset' ? 'Capital / Investment' : 'Supplier Payable'),
+    amount: cleanAmount,
+    date: cleanDate,
+    notes: (input.notes ?? '').trim(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function parseAndValidateBackup(rawJson: string): ShopState {
   let parsed: unknown;
   try {
@@ -846,5 +961,8 @@ export function parseAndValidateBackup(rawJson: string): ShopState {
     customers: obj.customers as Customer[],
     debtTransactions: obj.debtTransactions as DebtTransaction[],
     invoices: obj.invoices as Invoice[],
+    moneyRecords: Array.isArray(obj.moneyRecords)
+      ? (obj.moneyRecords as MoneyRecord[])
+      : [],
   };
 }

@@ -4,9 +4,11 @@ import type {
   Customer,
   DebtTransaction,
   Invoice,
+  MoneyRecord,
   Product,
   ShopSettings,
 } from '../types/shop';
+import type { FinancialSummary } from '../store/shopLogic';
 import {
   computeProfitMargin,
   formatCurrency,
@@ -384,4 +386,40 @@ export function downloadAllDebtSummaryPdf(
   });
 
   doc.save(`all-customer-dues-${todayStamp()}.pdf`);
+}
+
+export function downloadMoneyLedgerPdf(
+  records: MoneyRecord[],
+  summary: FinancialSummary,
+  settings: ShopSettings,
+): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const sym = settings.currencySymbol;
+
+  const y = addShopHeader(
+    doc,
+    settings,
+    `Shop Money & Balance Sheet (${records.length} records)`,
+    `Stock Cost: ${money(summary.stockCostValue, sym)}  |  Udhar Due: ${money(summary.customerReceivables, sym)}  |  Assets: ${money(summary.totalAssets, sym)}  |  Liabilities: ${money(summary.totalLiabilities, sym)}  |  Net Capital: ${money(summary.netShopCapital, sym)}`,
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Date', 'Type', 'Title', 'Category', 'Notes', 'Amount']],
+    body: records.map((r) => [
+      r.date,
+      r.type === 'asset' ? 'ASSET' : 'LIABILITY',
+      r.title,
+      r.category,
+      r.notes || '-',
+      `${r.type === 'asset' ? '+' : '-'}${money(r.amount, sym)}`,
+    ]),
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [15, 118, 110], textColor: 255 },
+    columnStyles: {
+      5: { halign: 'right', fontStyle: 'bold' },
+    },
+  });
+
+  doc.save(`shop-assets-liabilities-${todayStamp()}.pdf`);
 }

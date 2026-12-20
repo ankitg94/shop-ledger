@@ -2,6 +2,7 @@ import type {
   Customer,
   DebtTransaction,
   Invoice,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -65,6 +66,10 @@ export interface ShopStore {
     paymentMethod?: PaymentMethod;
     note: string;
   }): Promise<DebtTransaction>;
+  upsertMoneyRecord(
+    input: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ): Promise<MoneyRecord>;
+  deleteMoneyRecord(recordId: string): Promise<void>;
   createBill(input: CheckoutInput): Promise<Invoice>;
   updateSettings(partial: Partial<ShopSettings>): Promise<ShopSettings>;
   importBackup(backup: ShopState): Promise<void>;

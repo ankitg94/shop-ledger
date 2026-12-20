@@ -19,8 +19,10 @@ import {
   Table2,
   Trash2,
   TrendingUp,
+  Wallet,
   X,
 } from 'lucide-react';
+import { AssetsLiabilitiesPanel } from '../components/AssetsLiabilitiesPanel';
 import { MiniCalculator } from '../components/MiniCalculator';
 import { useShop } from '../store/ShopContext';
 import {
@@ -107,6 +109,7 @@ export function InventoryPage() {
   const sym = state.settings.currencySymbol;
 
   const [search, setSearch] = useState('');
+  const [sectionTab, setSectionTab] = useState<'stock' | 'money'>('stock');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [subCategoryFilter, setSubCategoryFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState<
@@ -482,7 +485,34 @@ export function InventoryPage() {
 
   return (
     <div>
-      {/* KPI Summary */}
+      <div className="inv-section-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'stock'}
+          className={`btn ${sectionTab === 'stock' ? 'btn-primary' : ''}`}
+          onClick={() => setSectionTab('stock')}
+        >
+          <Package size={15} />
+          Inventory Stock ({state.products.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'money'}
+          className={`btn ${sectionTab === 'money' ? 'btn-primary' : ''}`}
+          onClick={() => setSectionTab('money')}
+        >
+          <Wallet size={15} />
+          Assets &amp; Liabilities ({(state.moneyRecords ?? []).length})
+        </button>
+      </div>
+
+      {sectionTab === 'money' ? (
+        <AssetsLiabilitiesPanel />
+      ) : (
+        <>
+          {/* KPI Summary */}
       <div className="kpi-grid">
         <div className="kpi-card inv-kpi-card">
           <div className="kpi-top">
@@ -1369,6 +1399,8 @@ export function InventoryPage() {
           );
         })()}
       </div>
+        </>
+      )}
 
       {/* Add / Edit Product Modal */}
       {modalOpen && (

@@ -282,6 +282,27 @@ export function createApp(
     }
   });
 
+  app.post('/api/money-records', requireAuth, async (req, res) => {
+    try {
+      const record = await store.upsertMoneyRecord(req.body ?? {});
+      res.json({ record, state: await store.getFullShopState() });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error ? err.message : 'Could not save money record.',
+      });
+    }
+  });
+
+  app.delete('/api/money-records/:id', requireAuth, async (req, res, next) => {
+    try {
+      await store.deleteMoneyRecord(String(req.params.id));
+      res.json({ state: await store.getFullShopState() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post('/api/bills', requireAuth, async (req, res) => {
     try {
       const invoice = await store.createBill(req.body ?? {});

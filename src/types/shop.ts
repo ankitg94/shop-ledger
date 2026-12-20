@@ -92,6 +92,19 @@ export interface Invoice {
   createdAt: string;
 }
 
+export type MoneyRecordType = 'asset' | 'liability';
+
+export interface MoneyRecord {
+  id: string;
+  type: MoneyRecordType;
+  title: string;
+  category: string;
+  amount: number;
+  date: string;
+  notes: string;
+  updatedAt: string;
+}
+
 export interface ShopState {
   version: number;
   settings: ShopSettings;
@@ -99,4 +112,5 @@ export interface ShopState {
   customers: Customer[];
   debtTransactions: DebtTransaction[];
   invoices: Invoice[];
+  moneyRecords: MoneyRecord[];
 }

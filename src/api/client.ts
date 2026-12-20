@@ -2,6 +2,7 @@ import type {
   Customer,
   DebtTransaction,
   Invoice,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -173,6 +174,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(params),
     }),
+
+  upsertMoneyRecord: (
+    record: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ) =>
+    request<{ record: MoneyRecord; state: ShopState }>('/api/money-records', {
+      method: 'POST',
+      body: JSON.stringify(record),
+    }),
+
+  deleteMoneyRecord: (recordId: string) =>
+    request<{ state: ShopState }>(
+      `/api/money-records/${encodeURIComponent(recordId)}`,
+      { method: 'DELETE' },
+    ),
 
   updateSettings: (partial: Partial<ShopSettings>) =>
     request<{ state: ShopState }>('/api/settings', {

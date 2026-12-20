@@ -6,6 +6,7 @@ import type {
   DebtTransaction,
   Invoice,
   InvoiceItem,
+  MoneyRecord,
   PaymentMethod,
   Product,
   ShopSettings,
@@ -19,6 +20,7 @@ import {
   createDemoState,
   generateId,
   roundMoney,
+  sanitizeMoneyRecordInput,
   sanitizeProductInput,
 } from '../src/store/shopLogic.ts';
 import type { CheckoutInput } from '../src/store/shopLogic.ts';
@@ -113,6 +115,10 @@ export class MongoShopStore implements ShopStore {
     return this.db.collection<DebtTransaction>('debt_transactions');
   }
 
+  private get moneyRecords(): Collection<MoneyRecord> {
+    return this.db.collection<MoneyRecord>('money_records');
+  }
+
   private async initIndexesAndSeed(): Promise<void> {
     await Promise.all([
       this.users.createIndex({ username: 1 }, { unique: true }),
@@ -125,6 +131,8 @@ export class MongoShopStore implements ShopStore {
       this.invoices.createIndex({ createdAt: -1 }),
       this.debtTransactions.createIndex({ id: 1 }, { unique: true }),
       this.debtTransactions.createIndex({ customerId: 1, createdAt: -1 }),
+      this.moneyRecords.createIndex({ id: 1 }, { unique: true }),
+      this.moneyRecords.createIndex({ date: -1 }),
     ]);
 
     const existing = await this.settingsCol.findOne({ key: 'singleton' });
@@ -380,14 +388,21 @@ export class MongoShopStore implements ShopStore {
   }
 
   async getFullShopState(): Promise<ShopState> {
-    const [settings, products, customers, debtTransactions, invoices] =
-      await Promise.all([
-        this.getSettings(),
-        this.products.find({}).sort({ updatedAt: -1 }).toArray(),
-        this.customers.find({}).sort({ createdAt: -1 }).toArray(),
-        this.debtTransactions.find({}).sort({ createdAt: -1 }).toArray(),
-        this.invoices.find({}).sort({ createdAt: -1 }).toArray(),
-      ]);
+    const [
+      settings,
+      products,
+      customers,
+      debtTransactions,
+      invoices,
+      moneyRecords,
+    ] = await Promise.all([
+      this.getSettings(),
+      this.products.find({}).sort({ updatedAt: -1 }).toArray(),
+      this.customers.find({}).sort({ createdAt: -1 }).toArray(),
+      this.debtTransactions.find({}).sort({ createdAt: -1 }).toArray(),
+      this.invoices.find({}).sort({ createdAt: -1 }).toArray(),
+      this.moneyRecords.find({}).sort({ date: -1, updatedAt: -1 }).toArray(),
+    ]);
 
     return {
       version: STORE_VERSION,
@@ -396,6 +411,7 @@ export class MongoShopStore implements ShopStore {
       customers: customers.map(stripMongoId),
       debtTransactions: debtTransactions.map(stripMongoId),
       invoices: invoices.map(stripMongoId),
+      moneyRecords: moneyRecords.map(stripMongoId),
     };
   }
 
@@ -702,12 +718,29 @@ export class MongoShopStore implements ShopStore {
     return next;
   }
 
+  async upsertMoneyRecord(
+    input: Omit<MoneyRecord, 'id' | 'updatedAt'> & { id?: string },
+  ): Promise<MoneyRecord> {
+    const clean = sanitizeMoneyRecordInput(input);
+    await this.moneyRecords.updateOne(
+      { id: clean.id },
+      { $set: { ...clean } },
+      { upsert: true },
+    );
+    return clean;
+  }
+
+  async deleteMoneyRecord(recordId: string): Promise<void> {
+    await this.moneyRecords.deleteOne({ id: recordId });
+  }
+
   async importBackup(backup: ShopState): Promise<void> {
     await Promise.all([
       this.debtTransactions.deleteMany({}),
       this.invoices.deleteMany({}),
       this.customers.deleteMany({}),
       this.products.deleteMany({}),
+      this.moneyRecords.deleteMany({}),
     ]);
 
     await this.updateSettings(backup.settings);
@@ -724,6 +757,11 @@ export class MongoShopStore implements ShopStore {
     if (backup.debtTransactions.length > 0) {
       await this.debtTransactions.insertMany(
         backup.debtTransactions.map((t) => ({ ...t })),
+      );
+    }
+    if (Array.isArray(backup.moneyRecords) && backup.moneyRecords.length > 0) {
+      await this.moneyRecords.insertMany(
+        backup.moneyRecords.map((r) => ({ ...r })),
       );
     }
   }
