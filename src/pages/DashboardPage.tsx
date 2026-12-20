@@ -22,6 +22,7 @@ export type AppRoute =
   | 'billing'
   | 'debt'
   | 'inventory'
+  | 'assets'
   | 'settings';
 
 export function DashboardPage({

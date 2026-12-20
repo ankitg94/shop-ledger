@@ -12,15 +12,21 @@ import {
   ShoppingCart,
   Store,
   Sun,
+  Wallet,
 } from 'lucide-react';
 import { ShopProvider, useShop } from './store/ShopContext';
-import { formatCurrency, getTotalOutstandingDebt } from './store/shopLogic';
+import {
+  computeFinancialSummary,
+  formatCurrency,
+  getTotalOutstandingDebt,
+} from './store/shopLogic';
 import { AppRoute, DashboardPage } from './pages/DashboardPage';
 import { BillingPage } from './pages/BillingPage';
 import { DebtLedgerPage } from './pages/DebtLedgerPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuthPage } from './pages/AuthPage';
+import { AssetsLiabilitiesPanel } from './components/AssetsLiabilitiesPanel';
 
 const ROUTE_META: Record<
   AppRoute,
@@ -45,6 +51,11 @@ const ROUTE_META: Record<
     title: 'Inventory Management',
     subtitle: 'Track stock quantities, cost/selling price, and low-stock alerts',
     label: 'Inventory',
+  },
+  assets: {
+    title: 'Assets & Liabilities',
+    subtitle: 'Track shop investments, cash, loans, payables, and net capital',
+    label: 'Assets & Loans',
   },
   settings: {
     title: 'Settings & Backups',
@@ -101,6 +112,10 @@ function ShopAppShell() {
     () =>
       state.products.filter((p) => p.stock <= p.lowStockThreshold).length,
     [state.products],
+  );
+  const netShopCapital = useMemo(
+    () => computeFinancialSummary(state).netShopCapital,
+    [state],
   );
 
   if (authStatus === 'loading') {
@@ -181,6 +196,15 @@ function ShopAppShell() {
       icon: <Package size={17} />,
       badge: lowStockCount > 0 ? String(lowStockCount) : undefined,
       alert: lowStockCount > 0,
+    },
+    {
+      id: 'assets',
+      icon: <Wallet size={17} />,
+      badge:
+        (state.moneyRecords ?? []).length > 0
+          ? formatCurrency(netShopCapital, state.settings.currencySymbol)
+          : undefined,
+      alert: netShopCapital < 0,
     },
     { id: 'settings', icon: <Settings size={17} /> },
   ];
@@ -330,6 +354,7 @@ function ShopAppShell() {
           {route === 'billing' && <BillingPage />}
           {route === 'debt' && <DebtLedgerPage />}
           {route === 'inventory' && <InventoryPage />}
+          {route === 'assets' && <AssetsLiabilitiesPanel />}
           {route === 'settings' && <SettingsPage />}
         </main>
       </div>
