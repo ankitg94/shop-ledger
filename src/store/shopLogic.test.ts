@@ -12,6 +12,7 @@ import {
   formatPackBreakdown,
   getCustomerBalance,
   getExpiryStatus,
+  getStockPackProgress,
   getTotalOutstandingDebt,
   parseAndValidateBackup,
   recordCustomerDebtEntry,
@@ -475,5 +476,43 @@ describe('shopLogic', () => {
     expect(summary.totalLiabilities).toBe(12000);
     expect(summary.grossBusinessValue).toBe(51500);
     expect(summary.netShopCapital).toBe(39500);
+  });
+
+  it('computes 1-bori/peti stock progress bar (100% at >= 1 pack, partial empty below)', () => {
+    const base = sanitizeProductInput({
+      name: 'Chana Dal',
+      sku: 'DAL-25',
+      category: 'Dal',
+      unit: 'kg',
+      packUnit: 'bori',
+      unitsPerPack: 25,
+      costPrice: 80,
+      sellingPrice: 95,
+      stock: 30,
+      lowStockThreshold: 5,
+    });
+
+    // >= 1 bori (25 kg) -> 100%
+    expect(getStockPackProgress(base)).toEqual({
+      percent: 100,
+      isBelowOnePack: false,
+      label: '100% (>= 1 bori)',
+    });
+    expect(getStockPackProgress({ ...base, stock: 25 }).percent).toBe(100);
+
+    // < 1 bori -> proportional fill (rest empty)
+    expect(getStockPackProgress({ ...base, stock: 12.5 })).toEqual({
+      percent: 50,
+      isBelowOnePack: true,
+      label: '50% of 1 bori',
+    });
+    expect(getStockPackProgress({ ...base, stock: 5 }).percent).toBe(20);
+
+    // 0 stock -> 0% empty
+    expect(getStockPackProgress({ ...base, stock: 0 })).toEqual({
+      percent: 0,
+      isBelowOnePack: true,
+      label: '0% (Out)',
+    });
   });
 });

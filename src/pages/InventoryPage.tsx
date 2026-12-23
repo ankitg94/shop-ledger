@@ -30,10 +30,15 @@ import {
   formatCurrency,
   formatPackBreakdown,
   getExpiryStatus,
+  getStockPackProgress,
   roundMoney,
   sortProducts,
 } from '../store/shopLogic';
-import type { ProductSortBy, ProfitMarginInfo } from '../store/shopLogic';
+import type {
+  ProductSortBy,
+  ProfitMarginInfo,
+  StockBarInfo,
+} from '../store/shopLogic';
 import { Product } from '../types/shop';
 
 function formatPercentOnly(info: ProfitMarginInfo): string {
@@ -49,12 +54,6 @@ function getCategoryToneClass(category: string): string {
     hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
   }
   return `inv-tone-${hash % 6}`;
-}
-
-function getStockMeterPercent(product: Product): number {
-  if (product.stock <= 0) return 0;
-  const target = Math.max(product.lowStockThreshold * 3, 15);
-  return Math.min(100, Math.max(8, Math.round((product.stock / target) * 100)));
 }
 
 type InventoryViewMode = 'horizontal' | 'vertical' | 'card';
@@ -748,7 +747,7 @@ export function InventoryPage() {
             const packInfo = formatPackBreakdown(p);
             const expiryInfo = getExpiryStatus(p.expiryDate);
             const toneClass = getCategoryToneClass(p.category || 'General');
-            const meterPct = getStockMeterPercent(p);
+            const stockBar = getStockPackProgress(p);
             const isOut = p.stock <= 0;
             const isLow = !isOut && p.stock <= p.lowStockThreshold;
             return {
@@ -759,10 +758,53 @@ export function InventoryPage() {
               packInfo,
               expiryInfo,
               toneClass,
-              meterPct,
+              stockBar,
               isOut,
               isLow,
             };
+          };
+
+          const renderStockMeter = (
+            stockBar: StockBarInfo,
+            isOut: boolean,
+            fullWidth = false,
+          ) => {
+            const fillColor = isOut
+              ? 'var(--danger)'
+              : stockBar.isBelowOnePack
+                ? 'var(--warning)'
+                : 'var(--success)';
+            return (
+              <div
+                className="inv-stock-meter-wrap"
+                style={fullWidth ? { width: '100%' } : undefined}
+                title={stockBar.label}
+              >
+                <div
+                  className="inv-stock-meter"
+                  style={fullWidth ? { flex: 1, width: 'auto' } : undefined}
+                  role="progressbar"
+                  aria-valuenow={stockBar.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={stockBar.label}
+                >
+                  <div
+                    className="inv-stock-meter-fill"
+                    style={{
+                      width: `${stockBar.percent}%`,
+                      background: fillColor,
+                    }}
+                  />
+                </div>
+                <span
+                  className="inv-stock-meter-pct tabular"
+                  style={{ color: fillColor }}
+                >
+                  {stockBar.percent}%
+                </span>
+              </div>
+            );
           };
 
           const renderDatesBadges = (
@@ -1019,22 +1061,8 @@ export function InventoryPage() {
                       {d.packInfo ? ` (${d.packInfo})` : ''}
                     </div>
                   )}
-                  <div
-                    className="inv-stock-meter"
-                    style={{ marginLeft: 0, width: '100%' }}
-                    aria-hidden="true"
-                  >
-                    <div
-                      className="inv-stock-meter-fill"
-                      style={{
-                        width: `${d.meterPct}%`,
-                        background: d.isOut
-                          ? 'var(--danger)'
-                          : d.isLow
-                            ? 'var(--warning)'
-                            : 'var(--success)',
-                      }}
-                    />
+                  <div style={{ marginTop: 4 }}>
+                    {renderStockMeter(d.stockBar, d.isOut, true)}
                   </div>
                 </div>
 
@@ -1156,19 +1184,25 @@ export function InventoryPage() {
                               </strong>
                             </td>
                             <td className="num">
-                              <span
-                                className={`badge tabular ${d.isOut
-                                    ? 'badge-danger'
-                                    : d.isLow
-                                      ? 'badge-warning'
-                                      : 'badge-success'
-                                  }`}
+                              <div
+                                className="inv-inline-pair"
+                                style={{ justifyContent: 'flex-end' }}
                               >
-                                {(d.isOut || d.isLow) && (
-                                  <AlertTriangle size={11} />
-                                )}
-                                {p.stock} {p.unit}
-                              </span>
+                                <span
+                                  className={`badge tabular ${d.isOut
+                                      ? 'badge-danger'
+                                      : d.isLow
+                                        ? 'badge-warning'
+                                        : 'badge-success'
+                                    }`}
+                                >
+                                  {(d.isOut || d.isLow) && (
+                                    <AlertTriangle size={11} />
+                                  )}
+                                  {p.stock} {p.unit}
+                                </span>
+                                {renderStockMeter(d.stockBar, d.isOut)}
+                              </div>
                             </td>
                             <td className="num tabular">
                               <strong style={{ fontSize: 13 }}>
@@ -1256,9 +1290,20 @@ export function InventoryPage() {
                           <tr>
                             <th>Stock</th>
                             <td className="tabular">
-                              <strong>
-                                {p.stock} {p.unit}
-                              </strong>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <strong>
+                                  {p.stock} {p.unit}
+                                </strong>
+                                {renderStockMeter(d.stockBar, d.isOut)}
+                              </div>
                             </td>
                           </tr>
                           <tr>
@@ -1375,6 +1420,9 @@ export function InventoryPage() {
                         <strong style={{ fontSize: 13.5 }}>
                           {p.stock} {p.unit}
                         </strong>
+                        <div style={{ marginTop: 3, display: 'flex', justifyContent: 'center' }}>
+                          {renderStockMeter(d.stockBar, d.isOut)}
+                        </div>
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <div

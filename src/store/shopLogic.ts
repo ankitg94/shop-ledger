@@ -390,6 +390,55 @@ export function computePackRateFromUnit(
   return Math.max(0, roundMoney(rate * perPack));
 }
 
+export interface StockBarInfo {
+  percent: number;
+  isBelowOnePack: boolean;
+  label: string;
+}
+
+/**
+ * Computes stock progress bar against 1 full bulk pack (bori/peti/box) when configured,
+ * or lowStockThreshold otherwise: >= 1 pack -> 100%, < 1 pack -> proportional fill (rest empty).
+ */
+export function getStockPackProgress(product: Product): StockBarInfo {
+  if (product.stock <= 0) {
+    return { percent: 0, isBelowOnePack: true, label: '0% (Out)' };
+  }
+  const hasPack =
+    Boolean(product.packUnit) &&
+    typeof product.unitsPerPack === 'number' &&
+    product.unitsPerPack > 1;
+  if (hasPack) {
+    const target = product.unitsPerPack!;
+    if (product.stock >= target) {
+      return {
+        percent: 100,
+        isBelowOnePack: false,
+        label: `100% (>= 1 ${product.packUnit})`,
+      };
+    }
+    const percent = Math.min(
+      99,
+      Math.max(1, Math.round((product.stock / target) * 100)),
+    );
+    return {
+      percent,
+      isBelowOnePack: true,
+      label: `${percent}% of 1 ${product.packUnit}`,
+    };
+  }
+  const target =
+    product.lowStockThreshold > 0 ? product.lowStockThreshold : 1;
+  if (product.stock >= target) {
+    return { percent: 100, isBelowOnePack: false, label: '100%' };
+  }
+  const percent = Math.min(
+    99,
+    Math.max(1, Math.round((product.stock / target) * 100)),
+  );
+  return { percent, isBelowOnePack: true, label: `${percent}%` };
+}
+
 export type ProductSortBy =
   | 'date_desc'
   | 'date_asc'
