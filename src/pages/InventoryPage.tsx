@@ -822,38 +822,41 @@ export function InventoryPage() {
           ) => {
             const { isExpanded, showEditLabel = false } = opts;
             return (
-              <div className="inv-action-group">
+              <div
+                className="inv-action-group"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <button
                   type="button"
                   className="btn btn-sm"
                   style={{
-                    padding: '4px 9px',
+                    padding: '4px 6px',
                     color: isExpanded ? 'var(--primary-ink)' : undefined,
                   }}
                   aria-expanded={isExpanded}
+                  title={isExpanded ? 'Collapse details' : 'Expand details'}
                   onClick={() => toggleExpanded(p.id)}
                 >
                   {isExpanded ? (
-                    <ChevronUp size={13} />
+                    <ChevronUp size={14} />
                   ) : (
-                    <ChevronDown size={13} />
+                    <ChevronDown size={14} />
                   )}
-                  <span>{isExpanded ? 'Show less' : 'Show more'}</span>
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ padding: '4px 8px' }}
+                  style={{ padding: '4px 6px' }}
                   onClick={() => openEditModal(p)}
                   title="Edit product"
                 >
-                  <Edit3 size={14} />
+                  <Edit3 size={13} />
                   {showEditLabel && <span>Edit</span>}
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ padding: '4px 7px', color: 'var(--danger)' }}
+                  style={{ padding: '4px 6px', color: 'var(--danger)' }}
                   title="Delete product"
                   onClick={() => {
                     if (
@@ -863,7 +866,7 @@ export function InventoryPage() {
                     }
                   }}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={13} />
                 </button>
               </div>
             );
@@ -1103,6 +1106,7 @@ export function InventoryPage() {
                       <th>Category</th>
                       <th className="num">Prices</th>
                       <th className="num">Stock</th>
+                      <th className="num">Stock Value</th>
                       <th style={{ textAlign: 'right' }}>Actions</th>
                     </tr>
                   </thead>
@@ -1113,19 +1117,20 @@ export function InventoryPage() {
                       return (
                         <Fragment key={p.id}>
                           <tr
-                            className={
+                            className={`inv-clickable-row ${
                               d.isOut
                                 ? 'inv-row-out'
                                 : d.isLow
                                   ? 'inv-row-low'
-                                  : undefined
-                            }
+                                  : ''
+                            }`}
+                            onClick={() => toggleExpanded(p.id)}
                           >
                             <td>
                               <div className="inv-product-cell">
                                 <div
                                   className={`inv-avatar ${d.toneClass}`}
-                                  style={{ width: 28, height: 28, fontSize: 12 }}
+                                  style={{ width: 26, height: 26, fontSize: 11.5 }}
                                   aria-hidden="true"
                                 >
                                   {(p.name.trim()[0] || 'P').toUpperCase()}
@@ -1146,7 +1151,7 @@ export function InventoryPage() {
                               </span>
                             </td>
                             <td className="num tabular">
-                              <strong style={{ fontSize: 13.5 }}>
+                              <strong style={{ fontSize: 13 }}>
                                 {formatCurrency(p.sellingPrice, sym)}
                               </strong>
                             </td>
@@ -1165,16 +1170,21 @@ export function InventoryPage() {
                                 {p.stock} {p.unit}
                               </span>
                             </td>
+                            <td className="num tabular">
+                              <strong style={{ fontSize: 13 }}>
+                                {formatCurrency(d.retailStockVal, sym)}
+                              </strong>
+                            </td>
                             <td style={{ textAlign: 'right' }}>
                               {renderActions(p, {
                                 isExpanded,
-                                showEditLabel: true,
+                                showEditLabel: false,
                               })}
                             </td>
                           </tr>
                           {isExpanded && (
                             <tr className="inv-expand-row">
-                              <td colSpan={5}>
+                              <td colSpan={6}>
                                 {renderExpandedPanel(p, d, false)}
                               </td>
                             </tr>
@@ -1197,7 +1207,8 @@ export function InventoryPage() {
                   return (
                     <div
                       key={p.id}
-                      className={`inv-vertical-card ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
+                      className={`inv-vertical-card inv-clickable-row ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
+                      onClick={() => toggleExpanded(p.id)}
                     >
                       <div className="inv-vertical-header">
                         <div className="inv-product-cell" style={{ flex: 1 }}>
@@ -1250,11 +1261,22 @@ export function InventoryPage() {
                               </strong>
                             </td>
                           </tr>
+                          <tr>
+                            <th>Stock Value</th>
+                            <td className="tabular">
+                              <strong>
+                                {formatCurrency(d.retailStockVal, sym)}
+                              </strong>
+                            </td>
+                          </tr>
                         </tbody>
                       </table>
 
                       {isExpanded && (
-                        <div style={{ padding: '10px 12px' }}>
+                        <div
+                          style={{ padding: '10px 12px' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {renderExpandedPanel(p, d, true)}
                         </div>
                       )}
@@ -1263,7 +1285,7 @@ export function InventoryPage() {
                         <span
                           style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
                         >
-                          {isExpanded ? 'Details expanded' : 'More info hidden'}
+                          {isExpanded ? 'Tap to collapse' : 'Tap row for details'}
                         </span>
                         {renderActions(p, { isExpanded, showEditLabel: true })}
                       </div>
@@ -1282,7 +1304,8 @@ export function InventoryPage() {
                 return (
                   <div
                     key={p.id}
-                    className={`inv-mobile-card ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
+                    className={`inv-mobile-card inv-clickable-row ${d.isOut ? 'out' : d.isLow ? 'low' : ''}`}
+                    onClick={() => toggleExpanded(p.id)}
                   >
                     <div
                       style={{
@@ -1329,30 +1352,47 @@ export function InventoryPage() {
                       </span>
                     </div>
 
-                    <div className="inv-mobile-metrics tabular">
+                    <div
+                      className="inv-mobile-metrics tabular"
+                      style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
+                    >
                       <div>
                         <div
                           style={{ color: 'var(--text-muted)', fontSize: 11 }}
                         >
                           Prices
                         </div>
-                        <strong style={{ fontSize: 14 }}>
+                        <strong style={{ fontSize: 13.5 }}>
                           {formatCurrency(p.sellingPrice, sym)}
+                        </strong>
+                      </div>
+                      <div style={{ textAlign: 'center' }}>
+                        <div
+                          style={{ color: 'var(--text-muted)', fontSize: 11 }}
+                        >
+                          Stock
+                        </div>
+                        <strong style={{ fontSize: 13.5 }}>
+                          {p.stock} {p.unit}
                         </strong>
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <div
                           style={{ color: 'var(--text-muted)', fontSize: 11 }}
                         >
-                          Stock
+                          Stock Value
                         </div>
-                        <strong style={{ fontSize: 14 }}>
-                          {p.stock} {p.unit}
+                        <strong style={{ fontSize: 13.5 }}>
+                          {formatCurrency(d.retailStockVal, sym)}
                         </strong>
                       </div>
                     </div>
 
-                    {isExpanded && renderExpandedPanel(p, d, true)}
+                    {isExpanded && (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        {renderExpandedPanel(p, d, true)}
+                      </div>
+                    )}
 
                     <div
                       style={{

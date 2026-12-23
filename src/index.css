@@ -730,17 +730,31 @@ body,
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   border-bottom: 1px solid var(--border-strong);
-  padding: 12px 11px;
+  padding: 9px 7px;
   white-space: nowrap;
 }
 
+.inv-table th:first-child,
+.inv-table td:first-child {
+  padding-left: 12px;
+}
+
+.inv-table th:last-child,
+.inv-table td:last-child {
+  padding-right: 12px;
+}
+
 .inv-table td {
-  padding: 11px;
+  padding: 8px 7px;
   white-space: nowrap;
   vertical-align: middle;
   transition: background-color 0.14s ease;
+}
+
+.inv-clickable-row {
+  cursor: pointer;
 }
 
 .inv-table tbody tr:nth-child(even) td {
@@ -903,7 +917,7 @@ body,
 .inv-product-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -971,11 +985,11 @@ body,
 .inv-action-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 3px;
+  padding: 2px;
 }
 
 .inv-action-group .btn {
