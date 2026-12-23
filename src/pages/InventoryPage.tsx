@@ -167,6 +167,16 @@ export function InventoryPage() {
   const [restockQty, setRestockQty] = useState('10');
   const [restockByPack, setRestockByPack] = useState(false);
 
+  // Confirm once before Edit / Delete / Restock
+  const [pendingAction, setPendingAction] = useState<
+    | { type: 'edit'; product: Product }
+    | { type: 'delete'; product: Product }
+    | { type: 'restock'; product: Product }
+    | { type: 'adjust_stock'; product: Product; delta: number }
+    | null
+  >(null);
+  const [actionBusyLabel, setActionBusyLabel] = useState<string | null>(null);
+
   const categories = useMemo(() => {
     const set = new Set<string>(['All']);
     state.products.forEach((p) => {
@@ -461,9 +471,50 @@ export function InventoryPage() {
     }
   };
 
+  const openRestockModal = (p: Product) => {
+    setRestockTarget(p);
+    const hasPack = Boolean(
+      p.packUnit && p.unitsPerPack && p.unitsPerPack > 1,
+    );
+    setRestockByPack(hasPack);
+    setRestockQty(hasPack ? '1' : '10');
+  };
+
+  const confirmPendingAction = async () => {
+    if (!pendingAction || actionBusyLabel) return;
+    const action = pendingAction;
+    setPendingAction(null);
+
+    if (action.type === 'edit') {
+      openEditModal(action.product);
+      return;
+    }
+    if (action.type === 'restock') {
+      openRestockModal(action.product);
+      return;
+    }
+    if (action.type === 'delete') {
+      setActionBusyLabel(`Deleting "${action.product.name}"...`);
+      try {
+        await deleteProduct(action.product.id);
+      } finally {
+        setActionBusyLabel(null);
+      }
+      return;
+    }
+    if (action.type === 'adjust_stock') {
+      setActionBusyLabel(`Updating stock for "${action.product.name}"...`);
+      try {
+        await adjustProductStock(action.product.id, action.delta);
+      } finally {
+        setActionBusyLabel(null);
+      }
+    }
+  };
+
   const handleRestockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restockTarget) return;
+    if (!restockTarget || actionBusyLabel) return;
     const rawQty = Number(restockQty) || 0;
     const multiplier =
       restockByPack &&
@@ -474,7 +525,12 @@ export function InventoryPage() {
         : 1;
     const delta = roundMoney(rawQty * multiplier);
     if (delta !== 0) {
-      await adjustProductStock(restockTarget.id, delta);
+      setActionBusyLabel(`Updating stock for "${restockTarget.name}"...`);
+      try {
+        await adjustProductStock(restockTarget.id, delta);
+      } finally {
+        setActionBusyLabel(null);
+      }
     }
     setRestockTarget(null);
   };
@@ -723,15 +779,6 @@ export function InventoryPage() {
         </div>
 
         {(() => {
-          const openRestock = (p: Product) => {
-            setRestockTarget(p);
-            const hasPack = Boolean(
-              p.packUnit && p.unitsPerPack && p.unitsPerPack > 1,
-            );
-            setRestockByPack(hasPack);
-            setRestockQty(hasPack ? '1' : '10');
-          };
-
           const getDetails = (p: Product) => {
             const retailMargin = computeProfitMargin(
               p.costPrice,
@@ -889,7 +936,9 @@ export function InventoryPage() {
                   type="button"
                   className="btn btn-sm"
                   style={{ padding: '4px 6px' }}
-                  onClick={() => openEditModal(p)}
+                  onClick={() =>
+                    setPendingAction({ type: 'edit', product: p })
+                  }
                   title="Edit product"
                 >
                   <Edit3 size={13} />
@@ -900,13 +949,9 @@ export function InventoryPage() {
                   className="btn btn-sm"
                   style={{ padding: '4px 6px', color: 'var(--danger)' }}
                   title="Delete product"
-                  onClick={() => {
-                    if (
-                      window.confirm(`Remove "${p.name}" from inventory?`)
-                    ) {
-                      deleteProduct(p.id);
-                    }
-                  }}
+                  onClick={() =>
+                    setPendingAction({ type: 'delete', product: p })
+                  }
                 >
                   <Trash2 size={13} />
                 </button>
@@ -1091,7 +1136,13 @@ export function InventoryPage() {
                       type="button"
                       className="btn btn-sm"
                       style={{ padding: '4px 8px' }}
-                      onClick={() => adjustProductStock(p.id, -1)}
+                      onClick={() =>
+                        setPendingAction({
+                          type: 'adjust_stock',
+                          product: p,
+                          delta: -1,
+                        })
+                      }
                     >
                       <Minus size={12} />1
                     </button>
@@ -1099,14 +1150,22 @@ export function InventoryPage() {
                       type="button"
                       className="btn btn-sm"
                       style={{ padding: '4px 8px' }}
-                      onClick={() => adjustProductStock(p.id, 1)}
+                      onClick={() =>
+                        setPendingAction({
+                          type: 'adjust_stock',
+                          product: p,
+                          delta: 1,
+                        })
+                      }
                     >
                       <Plus size={12} />1
                     </button>
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => openRestock(p)}
+                      onClick={() =>
+                        setPendingAction({ type: 'restock', product: p })
+                      }
                     >
                       Restock
                     </button>
@@ -2197,15 +2256,146 @@ export function InventoryPage() {
               <button
                 type="button"
                 className="btn"
+                disabled={Boolean(actionBusyLabel)}
                 onClick={() => setRestockTarget(null)}
               >
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={Boolean(actionBusyLabel)}
+              >
                 Update Stock
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Ask-Once Confirmation Modal for Edit / Delete / Restock */}
+      {pendingAction && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setPendingAction(null)}
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 400 }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">
+                {pendingAction.type === 'delete'
+                  ? 'Confirm Delete Product'
+                  : pendingAction.type === 'edit'
+                    ? 'Confirm Edit Product'
+                    : 'Confirm Restock / Stock Change'}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ padding: 6 }}
+                onClick={() => setPendingAction(null)}
+                aria-label="Close confirmation"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div
+              className="modal-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+            >
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                {pendingAction.type === 'delete' ? (
+                  <>
+                    Are you sure you want to delete{' '}
+                    <strong>{pendingAction.product.name}</strong> from your
+                    inventory?
+                  </>
+                ) : pendingAction.type === 'edit' ? (
+                  <>
+                    Do you want to edit{' '}
+                    <strong>{pendingAction.product.name}</strong>?
+                  </>
+                ) : pendingAction.type === 'restock' ? (
+                  <>
+                    Do you want to restock{' '}
+                    <strong>{pendingAction.product.name}</strong>? (Current
+                    stock:{' '}
+                    <strong>
+                      {pendingAction.product.stock}{' '}
+                      {pendingAction.product.unit}
+                    </strong>
+                    )
+                  </>
+                ) : (
+                  <>
+                    Do you want to{' '}
+                    <strong>
+                      {pendingAction.delta > 0 ? 'increase' : 'decrease'}
+                    </strong>{' '}
+                    stock of <strong>{pendingAction.product.name}</strong> by{' '}
+                    <strong>
+                      {Math.abs(pendingAction.delta)}{' '}
+                      {pendingAction.product.unit}
+                    </strong>
+                    ? (Current:{' '}
+                    <strong>
+                      {pendingAction.product.stock}{' '}
+                      {pendingAction.product.unit}
+                    </strong>
+                    )
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setPendingAction(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`btn ${pendingAction.type === 'delete' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => void confirmPendingAction()}
+              >
+                {pendingAction.type === 'delete'
+                  ? 'Yes, Delete'
+                  : pendingAction.type === 'edit'
+                    ? 'Yes, Edit'
+                    : pendingAction.type === 'restock'
+                      ? 'Yes, Restock'
+                      : 'Yes, Update Stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {actionBusyLabel && (
+        <div
+          className="saving-blur-overlay"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="saving-loader-card">
+            <Loader2
+              size={30}
+              className="spin"
+              style={{ color: 'var(--primary)' }}
+            />
+            <strong>{actionBusyLabel}</strong>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Saving to database, please wait
+            </span>
+          </div>
         </div>
       )}
     </div>
