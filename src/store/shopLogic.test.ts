@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateCheckoutTotals,
+  computeCategoryInventoryAnalytics,
   computeFinancialSummary,
   computeInvoiceProfit,
   computePackRateFromUnit,
@@ -637,5 +638,79 @@ describe('shopLogic', () => {
 
     expect(computeUnitsPerGroupFromStock(0, 40)).toBe(0);
     expect(computeUnitsPerGroupFromStock(2000, 0)).toBe(0);
+  });
+
+  it('aggregates category-wise inventory value, margin, and stock health status', () => {
+    const prodA = sanitizeProductInput({
+      name: 'Arhar Dal',
+      sku: 'DAL-1',
+      category: 'Dal',
+      unit: 'kg',
+      costPrice: 100,
+      sellingPrice: 120,
+      stock: 10,
+      lowStockThreshold: 5,
+    });
+    const prodB = sanitizeProductInput({
+      name: 'Moong Dal',
+      sku: 'DAL-2',
+      category: 'Dal',
+      unit: 'kg',
+      costPrice: 90,
+      sellingPrice: 110,
+      stock: 3,
+      lowStockThreshold: 5,
+    });
+    const bru = sanitizeProductInput({
+      name: 'Bru Glass',
+      sku: 'BRU-1',
+      category: 'Beverages',
+      unit: 'pcs',
+      bundleUnit: 'bundle',
+      unitsPerBundle: 50,
+      bundlePrice: 25,
+      costPrice: 0.45,
+      sellingPrice: 0.5,
+      stock: 2000,
+      lowStockThreshold: 200,
+    });
+    const emptySnack = sanitizeProductInput({
+      name: 'Chips',
+      sku: 'SNK-1',
+      category: 'Snacks',
+      unit: 'pack',
+      costPrice: 8,
+      sellingPrice: 10,
+      stock: 0,
+      lowStockThreshold: 10,
+    });
+
+    const summary = computeCategoryInventoryAnalytics([
+      prodA,
+      prodB,
+      bru,
+      emptySnack,
+    ]);
+    expect(summary.map((c) => c.category)).toEqual(['Dal', 'Beverages', 'Snacks']);
+
+    const dal = summary[0];
+    expect(dal.itemCount).toBe(2);
+    expect(dal.costValue).toBe(1270);
+    expect(dal.retailValue).toBe(1530);
+    expect(dal.expectedProfit).toBe(260);
+    expect(dal.profitPercent).toBe(20.47);
+    expect(dal.healthyCount).toBe(1);
+    expect(dal.lowCount).toBe(1);
+    expect(dal.outCount).toBe(0);
+
+    const bev = summary[1];
+    expect(bev.costValue).toBe(900);
+    expect(bev.retailValue).toBe(1000);
+    expect(bev.profitPercent).toBe(11.11);
+    expect(bev.healthyCount).toBe(1);
+
+    const snacks = summary[2];
+    expect(snacks.outCount).toBe(1);
+    expect(snacks.retailValue).toBe(0);
   });
 });

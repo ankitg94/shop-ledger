@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
@@ -21,6 +21,11 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+const InventoryCategoryCharts = lazy(() =>
+  import('../components/InventoryCategoryCharts').then((m) => ({
+    default: m.InventoryCategoryCharts,
+  })),
+);
 import { MiniCalculator } from '../components/MiniCalculator';
 import { useShop } from '../store/ShopContext';
 import {
@@ -32,6 +37,7 @@ import {
   formatCurrency,
   formatPackBreakdown,
   getExpiryStatus,
+  getProductRetailStockValue,
   getStockPackProgress,
   roundMoney,
   sortProducts,
@@ -267,7 +273,7 @@ export function InventoryPage() {
     for (const p of state.products) {
       const positiveStock = Math.max(0, p.stock);
       costValue += positiveStock * p.costPrice;
-      retailValue += positiveStock * p.sellingPrice;
+      retailValue += getProductRetailStockValue(p);
       if (p.stock <= 0) outCount++;
       else if (p.stock <= p.lowStockThreshold) lowCount++;
     }
@@ -1501,6 +1507,19 @@ export function InventoryPage() {
           <div className="kpi-meta">Items needing immediate restock</div>
         </div>
       </div>
+
+      {/* Category-wise Inventory Graphs & Charts */}
+      <Suspense fallback={null}>
+        <InventoryCategoryCharts
+          products={state.products}
+          currencySymbol={sym}
+          activeCategory={categoryFilter}
+          onSelectCategory={(cat) => {
+            setCategoryFilter(cat);
+            setSubCategoryFilter('All');
+          }}
+        />
+      </Suspense>
 
       {/* Main Table Card */}
       <div className="card inv-card">

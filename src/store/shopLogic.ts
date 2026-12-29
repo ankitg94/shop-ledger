@@ -442,6 +442,108 @@ export function formatBundleDivisionSummary(params: {
   return `1 ${bundle} = ${perBundle} ${unit}`;
 }
 
+export interface CategoryInventorySummary {
+  category: string;
+  itemCount: number;
+  totalUnits: number;
+  costValue: number;
+  retailValue: number;
+  expectedProfit: number;
+  profitPercent: number | null;
+  healthyCount: number;
+  lowCount: number;
+  outCount: number;
+}
+
+export function getProductRetailStockValue(product: Product): number {
+  const positiveStock = Math.max(0, Number(product.stock) || 0);
+  if (positiveStock <= 0) return 0;
+  const hasBundle =
+    Boolean(product.bundleUnit) &&
+    typeof product.unitsPerBundle === 'number' &&
+    product.unitsPerBundle > 1;
+  if (hasBundle && product.bundlePrice !== undefined) {
+    return roundMoney(
+      (positiveStock / product.unitsPerBundle!) * product.bundlePrice,
+    );
+  }
+  return roundMoney(positiveStock * (Number(product.sellingPrice) || 0));
+}
+
+export function computeCategoryInventoryAnalytics(
+  products: Product[],
+): CategoryInventorySummary[] {
+  const map = new Map<
+    string,
+    {
+      category: string;
+      itemCount: number;
+      totalUnits: number;
+      costValue: number;
+      retailValue: number;
+      healthyCount: number;
+      lowCount: number;
+      outCount: number;
+    }
+  >();
+
+  for (const p of products) {
+    const cat = (p.category || '').trim() || 'General';
+    const key = cat.toLowerCase();
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        category: cat,
+        itemCount: 0,
+        totalUnits: 0,
+        costValue: 0,
+        retailValue: 0,
+        healthyCount: 0,
+        lowCount: 0,
+        outCount: 0,
+      };
+      map.set(key, entry);
+    }
+
+    const positiveStock = Math.max(0, Number(p.stock) || 0);
+    entry.itemCount += 1;
+    entry.totalUnits = roundMoney(entry.totalUnits + positiveStock);
+    entry.costValue = roundMoney(
+      entry.costValue + positiveStock * (Number(p.costPrice) || 0),
+    );
+    entry.retailValue = roundMoney(
+      entry.retailValue + getProductRetailStockValue(p),
+    );
+
+    if (p.stock <= 0) {
+      entry.outCount += 1;
+    } else if (p.stock <= p.lowStockThreshold) {
+      entry.lowCount += 1;
+    } else {
+      entry.healthyCount += 1;
+    }
+  }
+
+  return Array.from(map.values())
+    .map((entry) => {
+      const expectedProfit = roundMoney(entry.retailValue - entry.costValue);
+      const profitPercent =
+        entry.costValue > 0
+          ? roundMoney((expectedProfit / entry.costValue) * 100)
+          : null;
+      return {
+        ...entry,
+        expectedProfit,
+        profitPercent,
+      };
+    })
+    .sort((a, b) => {
+      if (b.retailValue !== a.retailValue) return b.retailValue - a.retailValue;
+      if (b.itemCount !== a.itemCount) return b.itemCount - a.itemCount;
+      return a.category.localeCompare(b.category);
+    });
+}
+
 export interface StockBarInfo {
   percent: number;
   isBelowOnePack: boolean;
