@@ -391,6 +391,57 @@ export function computePackRateFromUnit(
   return Math.max(0, roundMoney(rate * perPack));
 }
 
+export function computeUnitsPerGroupFromStock(
+  totalStock: number,
+  groupCount: number,
+): number {
+  const stock = Number(totalStock);
+  const count = Number(groupCount);
+  if (!Number.isFinite(stock) || !Number.isFinite(count) || stock <= 0 || count <= 0) {
+    return 0;
+  }
+  return Math.max(0, roundMoney(stock / count));
+}
+
+export function formatBundleDivisionSummary(params: {
+  totalStock: number;
+  unitsPerBundle: number;
+  unitLabel: string;
+  bundleLabel: string;
+  packLabel?: string;
+  bundlesPerPack?: number;
+}): string {
+  const perBundle = Number(params.unitsPerBundle) || 0;
+  if (perBundle <= 1 || !params.bundleLabel.trim()) return '';
+  const unit = params.unitLabel.trim() || 'pcs';
+  const bundle = params.bundleLabel.trim();
+  const stock = Number(params.totalStock) || 0;
+  const pack = (params.packLabel ?? '').trim();
+  const bundlesPerPack = Number(params.bundlesPerPack) || 0;
+
+  if (stock > 0) {
+    const fullBundles = Math.floor(stock / perBundle);
+    const remainder = roundMoney(stock - fullBundles * perBundle);
+    const basePart =
+      remainder > 0
+        ? `${fullBundles} ${bundle} × ${perBundle} ${unit} + ${remainder} ${unit} = ${stock} ${unit}`
+        : `${fullBundles} ${bundle} × ${perBundle} ${unit} = ${stock} ${unit}`;
+    if (pack && bundlesPerPack > 0) {
+      const fullPacks = Math.floor(fullBundles / bundlesPerPack);
+      if (fullPacks > 0 && remainder === 0 && fullBundles % bundlesPerPack === 0) {
+        return `${fullPacks} ${pack} = ${basePart}`;
+      }
+      return `1 ${pack} (${bundlesPerPack} ${bundle} × ${perBundle} ${unit}) • Stock: ${basePart}`;
+    }
+    return basePart;
+  }
+
+  if (pack && bundlesPerPack > 0) {
+    return `1 ${pack} = ${bundlesPerPack} ${bundle} × ${perBundle} ${unit} = ${roundMoney(bundlesPerPack * perBundle)} ${unit}`;
+  }
+  return `1 ${bundle} = ${perBundle} ${unit}`;
+}
+
 export interface StockBarInfo {
   percent: number;
   isBelowOnePack: boolean;

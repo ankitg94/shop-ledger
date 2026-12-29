@@ -6,9 +6,11 @@ import {
   computePackRateFromUnit,
   computeProfitMargin,
   computeUnitRateFromPack,
+  computeUnitsPerGroupFromStock,
   createDemoState,
   createEmptyState,
   createInvoiceAndUpdateState,
+  formatBundleDivisionSummary,
   formatPackBreakdown,
   getCustomerBalance,
   getExpiryStatus,
@@ -599,5 +601,41 @@ describe('shopLogic', () => {
     expect(petiInv.items[0].stockQty).toBe(2000);
     expect(petiInv.total).toBe(940);
     expect(afterPeti.products[0].stock).toBe(0);
+  });
+
+  it('auto-divides total stock quantity into bundles and formats total bundle summary', () => {
+    const unitsPerBundle = computeUnitsPerGroupFromStock(2000, 40);
+    expect(unitsPerBundle).toBe(50);
+    expect(
+      formatBundleDivisionSummary({
+        totalStock: 2000,
+        unitsPerBundle,
+        unitLabel: 'pcs',
+        bundleLabel: 'bundle',
+      }),
+    ).toBe('40 bundle × 50 pcs = 2000 pcs');
+
+    expect(
+      formatBundleDivisionSummary({
+        totalStock: 2000,
+        unitsPerBundle,
+        unitLabel: 'pcs',
+        bundleLabel: 'bundle',
+        packLabel: 'peti',
+        bundlesPerPack: 40,
+      }),
+    ).toBe('1 peti = 40 bundle × 50 pcs = 2000 pcs');
+
+    expect(
+      formatBundleDivisionSummary({
+        totalStock: 2025,
+        unitsPerBundle: 50,
+        unitLabel: 'pcs',
+        bundleLabel: 'bundle',
+      }),
+    ).toBe('40 bundle × 50 pcs + 25 pcs = 2025 pcs');
+
+    expect(computeUnitsPerGroupFromStock(0, 40)).toBe(0);
+    expect(computeUnitsPerGroupFromStock(2000, 0)).toBe(0);
   });
 });

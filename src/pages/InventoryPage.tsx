@@ -27,6 +27,8 @@ import {
   computePackRateFromUnit,
   computeProfitMargin,
   computeUnitRateFromPack,
+  computeUnitsPerGroupFromStock,
+  formatBundleDivisionSummary,
   formatCurrency,
   formatPackBreakdown,
   getExpiryStatus,
@@ -57,6 +59,7 @@ function getCategoryToneClass(category: string): string {
 }
 
 type InventoryViewMode = 'horizontal' | 'vertical' | 'card';
+type PackagingMode = 'single' | 'bundle' | 'pack';
 
 const VIEW_STORAGE_KEY = 'shopledger_inv_view_mode';
 
@@ -149,6 +152,9 @@ export function InventoryPage() {
     null,
   );
   const [editing, setEditing] = useState<Product | null>(null);
+  const [packagingMode, setPackagingMode] = useState<PackagingMode>('single');
+  const [switchedWithSinglePrices, setSwitchedWithSinglePrices] =
+    useState(false);
   const [form, setForm] = useState({
     name: '',
     sku: '',
@@ -169,9 +175,19 @@ export function InventoryPage() {
     mfdDate: '',
     expiryDate: '',
   });
+  const [bundleDraft, setBundleDraft] = useState({
+    bundleCount: '',
+    lotBuy: '',
+    bundleBuy: '',
+    lotRetail: '',
+    lotWholesale: '',
+    bundleWholesale: '',
+  });
   const [packRateDraft, setPackRateDraft] = useState({
+    packCount: '',
     cost: '',
     retail: '',
+    wholesale: '',
   });
 
   // Quick restock modal
@@ -311,6 +327,8 @@ export function InventoryPage() {
     setProductError(null);
     setMobileModalTab('form');
     setCalcAppliedNotice(null);
+    setPackagingMode('single');
+    setSwitchedWithSinglePrices(false);
     setForm({
       name: '',
       sku: '',
@@ -334,7 +352,15 @@ export function InventoryPage() {
       mfdDate: '',
       expiryDate: '',
     });
-    setPackRateDraft({ cost: '', retail: '' });
+    setBundleDraft({
+      bundleCount: '',
+      lotBuy: '',
+      bundleBuy: '',
+      lotRetail: '',
+      lotWholesale: '',
+      bundleWholesale: '',
+    });
+    setPackRateDraft({ packCount: '', cost: '', retail: '', wholesale: '' });
     setModalOpen(true);
   };
 
@@ -343,6 +369,7 @@ export function InventoryPage() {
     setProductError(null);
     setMobileModalTab('form');
     setCalcAppliedNotice(null);
+    setSwitchedWithSinglePrices(false);
     const hasBundle =
       Boolean(product.bundleUnit) &&
       typeof product.unitsPerBundle === 'number' &&
@@ -353,24 +380,38 @@ export function InventoryPage() {
       typeof product.unitsPerPack === 'number' &&
       product.unitsPerPack > 1;
     const perPack = hasPack ? product.unitsPerPack! : 0;
-    const bundlesPerPackStr =
-      hasBundle && hasPack
-        ? String(roundMoney(perPack / perBundle))
-        : '';
-    const initialWholesale = hasPack
-      ? product.wholesalePackPrice !== undefined
-        ? String(product.wholesalePackPrice)
-        : product.wholesalePrice !== undefined
-          ? String(computePackRateFromUnit(product.wholesalePrice, perPack))
-          : ''
-      : product.wholesalePrice !== undefined
-        ? String(product.wholesalePrice)
-        : '';
+    const mode: PackagingMode = hasBundle ? 'bundle' : hasPack ? 'pack' : 'single';
+    setPackagingMode(mode);
+
+    const bundlesPerPackNum =
+      hasBundle && hasPack ? roundMoney(perPack / perBundle) : 0;
+    const bundlesInStockNum =
+      hasBundle && product.stock > 0 ? roundMoney(product.stock / perBundle) : 0;
+    const lotBundlesNum =
+      hasBundle && bundlesPerPackNum > 0
+        ? bundlesPerPackNum
+        : bundlesInStockNum;
+    const lotUnitsNum =
+      hasPack && perPack > 1
+        ? perPack
+        : hasBundle && lotBundlesNum > 0
+          ? roundMoney(lotBundlesNum * perBundle)
+          : 0;
+
     const initialBundlePrice = hasBundle
       ? product.bundlePrice !== undefined
-        ? String(product.bundlePrice)
-        : String(computePackRateFromUnit(product.sellingPrice, perBundle))
-      : '';
+        ? product.bundlePrice
+        : computePackRateFromUnit(product.sellingPrice, perBundle)
+      : 0;
+    const unitWs = product.wholesalePrice;
+    const packWs = hasPack
+      ? product.wholesalePackPrice !== undefined
+        ? product.wholesalePackPrice
+        : unitWs !== undefined
+          ? computePackRateFromUnit(unitWs, perPack)
+          : undefined
+      : undefined;
+
     setForm({
       name: product.name,
       sku: product.sku,
@@ -381,64 +422,639 @@ export function InventoryPage() {
       unitsPerBundle: product.unitsPerBundle
         ? String(product.unitsPerBundle)
         : '',
-      bundlePrice: initialBundlePrice,
+      bundlePrice: hasBundle ? String(initialBundlePrice) : '',
       packUnit: product.packUnit ?? '',
       unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
-      bundlesPerPackDraft: bundlesPerPackStr,
+      bundlesPerPackDraft: bundlesPerPackNum > 0 ? String(bundlesPerPackNum) : '',
       costPrice: String(product.costPrice),
       sellingPrice: String(product.sellingPrice),
-      wholesalePrice: initialWholesale,
+      wholesalePrice: unitWs !== undefined ? String(unitWs) : '',
       stock: String(product.stock),
       lowStockThreshold: String(product.lowStockThreshold),
       mfdDate: product.mfdDate ?? '',
       expiryDate: product.expiryDate ?? '',
     });
+
+    setBundleDraft({
+      bundleCount: bundlesInStockNum > 0 ? String(bundlesInStockNum) : '',
+      lotBuy:
+        hasBundle && lotUnitsNum > 0
+          ? String(computePackRateFromUnit(product.costPrice, lotUnitsNum))
+          : '',
+      bundleBuy: hasBundle
+        ? String(computePackRateFromUnit(product.costPrice, perBundle))
+        : '',
+      lotRetail:
+        hasBundle && lotBundlesNum > 0
+          ? String(roundMoney(lotBundlesNum * initialBundlePrice))
+          : '',
+      lotWholesale:
+        hasBundle && packWs !== undefined
+          ? String(packWs)
+          : hasBundle && lotUnitsNum > 0 && unitWs !== undefined
+            ? String(computePackRateFromUnit(unitWs, lotUnitsNum))
+            : '',
+      bundleWholesale:
+        hasBundle && unitWs !== undefined
+          ? String(computePackRateFromUnit(unitWs, perBundle))
+          : hasBundle && lotBundlesNum > 0 && packWs !== undefined
+            ? String(roundMoney(packWs / lotBundlesNum))
+            : '',
+    });
+
     setPackRateDraft({
+      packCount:
+        hasPack && product.stock > 0
+          ? String(roundMoney(product.stock / perPack))
+          : '',
       cost: hasPack
         ? String(computePackRateFromUnit(product.costPrice, perPack))
         : '',
       retail: hasPack
         ? String(computePackRateFromUnit(product.sellingPrice, perPack))
         : '',
+      wholesale: packWs !== undefined ? String(packWs) : '',
     });
     setModalOpen(true);
   };
 
-  const handleUnitPriceChange = (
-    field: 'costPrice' | 'sellingPrice' | 'wholesalePrice',
-    raw: string,
+  const getBundleLotMeta = (
+    f = form,
+    bDraft = bundleDraft,
+    mode = packagingMode,
   ) => {
-    setForm((prev) => {
-      const next = { ...prev, [field]: raw };
-      if (field === 'sellingPrice') {
-        const perBundle = Number(prev.unitsPerBundle) || 0;
-        if (prev.bundleUnit && perBundle > 1) {
-          next.bundlePrice =
-            raw.trim() !== '' && Number.isFinite(Number(raw))
-              ? String(computePackRateFromUnit(Number(raw), perBundle))
-              : '';
-        }
-      }
-      return next;
-    });
-    if (field === 'wholesalePrice') return;
-    const perPack = Number(form.unitsPerPack) || 0;
-    const draftKey = field === 'costPrice' ? 'cost' : 'retail';
-    setPackRateDraft((prev) => ({
-      ...prev,
-      [draftKey]:
-        perPack > 1 && raw.trim() !== '' && Number.isFinite(Number(raw))
-          ? String(computePackRateFromUnit(Number(raw), perPack))
+    const perBundle = Number(f.unitsPerBundle) || 0;
+    const hasBundle = mode === 'bundle' && Boolean(f.bundleUnit) && perBundle > 1;
+    const stockNum = Number(f.stock) || 0;
+    const bundlesFromStock =
+      hasBundle && stockNum > 0 ? roundMoney(stockNum / perBundle) : 0;
+    const typedBundles = Number(bDraft.bundleCount) || 0;
+    const bundlesInStock = bundlesFromStock > 0 ? bundlesFromStock : typedBundles;
+    const perPack = Number(f.unitsPerPack) || 0;
+    const hasOuterPack =
+      mode === 'bundle' && Boolean(f.packUnit) && perPack > 1 && perBundle > 1;
+    const bundlesPerPack = hasOuterPack
+      ? Number(f.bundlesPerPackDraft) || roundMoney(perPack / perBundle)
+      : 0;
+    const lotBundles =
+      hasOuterPack && bundlesPerPack > 0 ? bundlesPerPack : bundlesInStock;
+    const lotUnits = hasOuterPack
+      ? perPack
+      : hasBundle && lotBundles > 0
+        ? roundMoney(lotBundles * perBundle)
+        : 0;
+    const lotLabel = hasOuterPack
+      ? `1 ${f.packUnit} (${lotBundles} ${f.bundleUnit})`
+      : lotBundles > 0
+        ? `${lotBundles} ${f.bundleUnit}`
+        : '';
+    return {
+      perBundle,
+      hasBundle,
+      stockNum,
+      bundlesInStock,
+      perPack,
+      hasOuterPack,
+      bundlesPerPack,
+      lotBundles,
+      lotUnits,
+      lotLabel,
+    };
+  };
+
+  const syncBundleDraftFromUnitRates = (
+    nextForm: typeof form,
+    nextBundleDraft: typeof bundleDraft,
+    mode: PackagingMode = packagingMode,
+  ) => {
+    const meta = getBundleLotMeta(nextForm, nextBundleDraft, mode);
+    if (!meta.hasBundle) return nextBundleDraft;
+    const cost = Number(nextForm.costPrice);
+    const hasCost =
+      nextForm.costPrice.trim() !== '' && Number.isFinite(cost) && cost >= 0;
+    const ws = Number(nextForm.wholesalePrice);
+    const hasWs =
+      nextForm.wholesalePrice.trim() !== '' && Number.isFinite(ws) && ws >= 0;
+    const bundleRetail =
+      nextForm.bundlePrice.trim() !== ''
+        ? Number(nextForm.bundlePrice) || 0
+        : nextForm.sellingPrice.trim() !== ''
+          ? computePackRateFromUnit(Number(nextForm.sellingPrice) || 0, meta.perBundle)
+          : NaN;
+    const hasRetail = Number.isFinite(bundleRetail) && (nextForm.bundlePrice.trim() !== '' || nextForm.sellingPrice.trim() !== '');
+    return {
+      ...nextBundleDraft,
+      bundleCount:
+        meta.stockNum > 0
+          ? String(roundMoney(meta.stockNum / meta.perBundle))
+          : nextBundleDraft.bundleCount,
+      bundleBuy: hasCost
+        ? String(computePackRateFromUnit(cost, meta.perBundle))
+        : '',
+      lotBuy:
+        hasCost && meta.lotUnits > 0
+          ? String(computePackRateFromUnit(cost, meta.lotUnits))
           : '',
+      lotRetail:
+        hasRetail && meta.lotBundles > 0
+          ? String(roundMoney(bundleRetail * meta.lotBundles))
+          : '',
+      bundleWholesale: hasWs
+        ? String(computePackRateFromUnit(ws, meta.perBundle))
+        : '',
+      lotWholesale:
+        hasWs && meta.lotUnits > 0
+          ? String(computePackRateFromUnit(ws, meta.lotUnits))
+          : '',
+    };
+  };
+
+  const switchPackagingMode = (nextMode: PackagingMode) => {
+    if (nextMode === packagingMode) return;
+    setPackagingMode(nextMode);
+    if (nextMode === 'single') {
+      setSwitchedWithSinglePrices(false);
+      setForm((prev) => ({
+        ...prev,
+        bundleUnit: '',
+        unitsPerBundle: '',
+        bundlePrice: '',
+        packUnit: '',
+        unitsPerPack: '',
+        bundlesPerPackDraft: '',
+      }));
+      setBundleDraft({
+        bundleCount: '',
+        lotBuy: '',
+        bundleBuy: '',
+        lotRetail: '',
+        lotWholesale: '',
+        bundleWholesale: '',
+      });
+      setPackRateDraft({ packCount: '', cost: '', retail: '', wholesale: '' });
+      return;
+    }
+
+    if (nextMode === 'bundle') {
+      const hadSinglePriceInputs =
+        packagingMode === 'single' &&
+        (form.costPrice.trim() !== '' ||
+          form.sellingPrice.trim() !== '' ||
+          form.wholesalePrice.trim() !== '');
+      setSwitchedWithSinglePrices(hadSinglePriceInputs);
+
+      const stockNum = Number(form.stock) || 0;
+      const nextBundleUnit = form.bundleUnit || 'bundle';
+      const existingPerBundle = Number(form.unitsPerBundle) || 0;
+      const existingCount = Number(bundleDraft.bundleCount) || 0;
+      const nextPerBundle =
+        existingPerBundle > 1
+          ? existingPerBundle
+          : stockNum > 0 && existingCount > 0
+            ? computeUnitsPerGroupFromStock(stockNum, existingCount)
+            : 0;
+      const nextCount =
+        stockNum > 0 && nextPerBundle > 1
+          ? String(roundMoney(stockNum / nextPerBundle))
+          : bundleDraft.bundleCount;
+
+      const nextForm = {
+        ...form,
+        bundleUnit: nextBundleUnit,
+        unitsPerBundle: nextPerBundle > 1 ? String(nextPerBundle) : '',
+        bundlePrice:
+          nextPerBundle > 1 && form.sellingPrice.trim() !== ''
+            ? String(
+                computePackRateFromUnit(
+                  Number(form.sellingPrice) || 0,
+                  nextPerBundle,
+                ),
+              )
+            : '',
+      };
+      setForm(nextForm);
+      const nextDraftBase = { ...bundleDraft, bundleCount: nextCount };
+      setBundleDraft(
+        nextPerBundle > 1
+          ? syncBundleDraftFromUnitRates(nextForm, nextDraftBase, 'bundle')
+          : nextDraftBase,
+      );
+      return;
+    }
+
+    // nextMode === 'pack'
+    setSwitchedWithSinglePrices(false);
+    const stockNum = Number(form.stock) || 0;
+    const nextPackUnit = form.packUnit || 'bori';
+    const existingPerPack = Number(form.unitsPerPack) || 0;
+    const nextPerPack = existingPerPack > 1 ? existingPerPack : 20;
+    const nextPackCount =
+      stockNum > 0 ? String(roundMoney(stockNum / nextPerPack)) : '';
+    setForm((prev) => ({
+      ...prev,
+      bundleUnit: '',
+      unitsPerBundle: '',
+      bundlePrice: '',
+      packUnit: nextPackUnit,
+      unitsPerPack: String(nextPerPack),
+      bundlesPerPackDraft: '',
+    }));
+    setPackRateDraft({
+      packCount: nextPackCount,
+      cost:
+        form.costPrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(
+                Number(form.costPrice) || 0,
+                nextPerPack,
+              ),
+            )
+          : '',
+      retail:
+        form.sellingPrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(
+                Number(form.sellingPrice) || 0,
+                nextPerPack,
+              ),
+            )
+          : '',
+      wholesale:
+        form.wholesalePrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(
+                Number(form.wholesalePrice) || 0,
+                nextPerPack,
+              ),
+            )
+          : '',
+    });
+  };
+
+  const handleSplitSinglePricesAcrossBundleLot = () => {
+    const meta = getBundleLotMeta();
+    if (!meta.hasBundle || meta.lotBundles <= 0 || meta.lotUnits <= 0) return;
+    setSwitchedWithSinglePrices(false);
+    const lotBuyRaw = form.costPrice.trim();
+    const lotRetailRaw = form.sellingPrice.trim();
+    const lotWsRaw = form.wholesalePrice.trim();
+
+    const lotBuyNum = Number(lotBuyRaw);
+    const lotRetailNum = Number(lotRetailRaw);
+    const lotWsNum = Number(lotWsRaw);
+
+    const hasBuy = lotBuyRaw !== '' && Number.isFinite(lotBuyNum);
+    const hasRetail = lotRetailRaw !== '' && Number.isFinite(lotRetailNum);
+    const hasWs = lotWsRaw !== '' && Number.isFinite(lotWsNum);
+
+    const nextCostUnit = hasBuy
+      ? String(computeUnitRateFromPack(lotBuyNum, meta.lotUnits))
+      : '';
+    const nextBundleRetail = hasRetail
+      ? String(roundMoney(lotRetailNum / meta.lotBundles))
+      : '';
+    const nextSellUnit = hasRetail
+      ? String(computeUnitRateFromPack(lotRetailNum, meta.lotUnits))
+      : '';
+    const nextWsUnit = hasWs
+      ? String(computeUnitRateFromPack(lotWsNum, meta.lotUnits))
+      : '';
+
+    setForm((prev) => ({
+      ...prev,
+      costPrice: nextCostUnit,
+      bundlePrice: nextBundleRetail,
+      sellingPrice: nextSellUnit,
+      wholesalePrice: nextWsUnit,
+    }));
+    setBundleDraft((prev) => ({
+      ...prev,
+      lotBuy: hasBuy ? lotBuyRaw : '',
+      bundleBuy: hasBuy ? String(roundMoney(lotBuyNum / meta.lotBundles)) : '',
+      lotRetail: hasRetail ? lotRetailRaw : '',
+      lotWholesale: hasWs ? lotWsRaw : '',
+      bundleWholesale: hasWs
+        ? String(roundMoney(lotWsNum / meta.lotBundles))
+        : '',
+    }));
+  };
+
+  const handleStockQtyChange = (rawStock: string) => {
+    const stockNum = Number(rawStock) || 0;
+    if (packagingMode === 'bundle') {
+      const perBundle = Number(form.unitsPerBundle) || 0;
+      const typedBundles = Number(bundleDraft.bundleCount) || 0;
+      // If user already typed bundle count first when stock was 0, auto-divide now
+      const resolvedPerBundle =
+        perBundle > 1
+          ? perBundle
+          : stockNum > 0 && typedBundles > 0
+            ? computeUnitsPerGroupFromStock(stockNum, typedBundles)
+            : 0;
+      const nextCount =
+        stockNum > 0 && resolvedPerBundle > 1
+          ? String(roundMoney(stockNum / resolvedPerBundle))
+          : bundleDraft.bundleCount;
+      const nextForm = {
+        ...form,
+        stock: rawStock,
+        unitsPerBundle:
+          resolvedPerBundle > 1 ? String(resolvedPerBundle) : form.unitsPerBundle,
+      };
+      setForm(nextForm);
+      if (bundleDraft.lotBuy.trim() !== '' && nextCount && Number(nextCount) > 0 && !form.packUnit) {
+        const lotUnits = roundMoney(Number(nextCount) * resolvedPerBundle);
+        const lotBuyNum = Number(bundleDraft.lotBuy) || 0;
+        const lotRetNum = Number(bundleDraft.lotRetail) || 0;
+        const lotWsNum = Number(bundleDraft.lotWholesale) || 0;
+        const bCount = Number(nextCount);
+        setForm((prev) => ({
+          ...prev,
+          stock: rawStock,
+          unitsPerBundle: resolvedPerBundle > 1 ? String(resolvedPerBundle) : prev.unitsPerBundle,
+          ...(bundleDraft.lotBuy.trim() !== '' ? { costPrice: String(computeUnitRateFromPack(lotBuyNum, lotUnits)) } : {}),
+          ...(bundleDraft.lotRetail.trim() !== ''
+            ? {
+                bundlePrice: String(roundMoney(lotRetNum / bCount)),
+                sellingPrice: String(computeUnitRateFromPack(lotRetNum, lotUnits)),
+              }
+            : {}),
+          ...(bundleDraft.lotWholesale.trim() !== '' ? { wholesalePrice: String(computeUnitRateFromPack(lotWsNum, lotUnits)) } : {}),
+        }));
+        setBundleDraft((prev) => ({
+          ...prev,
+          bundleCount: nextCount,
+          ...(prev.lotBuy.trim() !== '' ? { bundleBuy: String(roundMoney(lotBuyNum / bCount)) } : {}),
+          ...(prev.lotWholesale.trim() !== '' ? { bundleWholesale: String(roundMoney(lotWsNum / bCount)) } : {}),
+        }));
+      } else {
+        setBundleDraft((prev) =>
+          syncBundleDraftFromUnitRates(
+            nextForm,
+            { ...prev, bundleCount: nextCount },
+            'bundle',
+          ),
+        );
+      }
+      return;
+    }
+
+    if (packagingMode === 'pack') {
+      const perPack = Number(form.unitsPerPack) || 0;
+      const typedPacks = Number(packRateDraft.packCount) || 0;
+      const resolvedPerPack =
+        perPack > 1
+          ? perPack
+          : stockNum > 0 && typedPacks > 0
+            ? computeUnitsPerGroupFromStock(stockNum, typedPacks)
+            : 0;
+      setForm((prev) => ({
+        ...prev,
+        stock: rawStock,
+        unitsPerPack:
+          resolvedPerPack > 1 ? String(resolvedPerPack) : prev.unitsPerPack,
+      }));
+      setPackRateDraft((prev) => ({
+        ...prev,
+        packCount:
+          stockNum > 0 && resolvedPerPack > 1
+            ? String(roundMoney(stockNum / resolvedPerPack))
+            : prev.packCount,
+      }));
+      return;
+    }
+
+    setForm((prev) => ({ ...prev, stock: rawStock }));
+  };
+
+  const handleBundleCountChange = (rawCount: string) => {
+    const countNum = Number(rawCount) || 0;
+    const stockNum = Number(form.stock) || 0;
+    const currentPerBundle = Number(form.unitsPerBundle) || 0;
+    // Divide total stock by bundle count when stock > 0
+    const nextPerBundle =
+      stockNum > 0 && countNum > 0
+        ? computeUnitsPerGroupFromStock(stockNum, countNum)
+        : currentPerBundle;
+
+    const nextForm = {
+      ...form,
+      unitsPerBundle:
+        nextPerBundle > 0 ? String(nextPerBundle) : form.unitsPerBundle,
+      ...(form.packUnit && nextPerBundle > 0 && countNum > 0
+        ? {
+            bundlesPerPackDraft: form.bundlesPerPackDraft || rawCount,
+            unitsPerPack: String(
+              roundMoney(
+                (Number(form.bundlesPerPackDraft || rawCount) || 0) *
+                  nextPerBundle,
+              ),
+            ),
+          }
+        : {}),
+    };
+
+    const meta = getBundleLotMeta(
+      nextForm,
+      { ...bundleDraft, bundleCount: rawCount },
+      'bundle',
+    );
+    const updatedForm = { ...nextForm };
+    const updatedDraft = { ...bundleDraft, bundleCount: rawCount };
+
+    if (meta.lotBundles > 0 && meta.lotUnits > 0 && meta.perBundle > 1) {
+      if (bundleDraft.lotBuy.trim() !== '') {
+        const lotBuy = Number(bundleDraft.lotBuy) || 0;
+        updatedDraft.bundleBuy = String(roundMoney(lotBuy / meta.lotBundles));
+        updatedForm.costPrice = String(
+          computeUnitRateFromPack(lotBuy, meta.lotUnits),
+        );
+      } else if (nextForm.costPrice.trim() !== '') {
+        const c = Number(nextForm.costPrice) || 0;
+        updatedDraft.bundleBuy = String(
+          computePackRateFromUnit(c, meta.perBundle),
+        );
+        updatedDraft.lotBuy = String(computePackRateFromUnit(c, meta.lotUnits));
+      }
+
+      if (bundleDraft.lotRetail.trim() !== '') {
+        const lotRet = Number(bundleDraft.lotRetail) || 0;
+        const bRet = roundMoney(lotRet / meta.lotBundles);
+        updatedForm.bundlePrice = String(bRet);
+        updatedForm.sellingPrice = String(
+          computeUnitRateFromPack(lotRet, meta.lotUnits),
+        );
+      } else if (nextForm.bundlePrice.trim() !== '') {
+        const bRet = Number(nextForm.bundlePrice) || 0;
+        updatedDraft.lotRetail = String(roundMoney(bRet * meta.lotBundles));
+        updatedForm.sellingPrice = String(
+          computeUnitRateFromPack(bRet, meta.perBundle),
+        );
+      }
+
+      if (bundleDraft.lotWholesale.trim() !== '') {
+        const lotWs = Number(bundleDraft.lotWholesale) || 0;
+        updatedDraft.bundleWholesale = String(
+          roundMoney(lotWs / meta.lotBundles),
+        );
+        updatedForm.wholesalePrice = String(
+          computeUnitRateFromPack(lotWs, meta.lotUnits),
+        );
+      }
+    }
+
+    setForm(updatedForm);
+    setBundleDraft(updatedDraft);
+  };
+
+  const handleUnitsPerBundleChange = (rawPerBundle: string) => {
+    const perBundle = Number(rawPerBundle) || 0;
+    const stockNum = Number(form.stock) || 0;
+    const bundles = Number(form.bundlesPerPackDraft) || 0;
+    const nextPackUnits =
+      form.packUnit && perBundle > 1 && bundles > 0
+        ? String(roundMoney(bundles * perBundle))
+        : form.unitsPerPack;
+    const nextForm = {
+      ...form,
+      unitsPerBundle: rawPerBundle,
+      unitsPerPack: form.packUnit ? nextPackUnits : form.unitsPerPack,
+      sellingPrice:
+        perBundle > 1 && form.bundlePrice.trim() !== ''
+          ? String(
+              computeUnitRateFromPack(
+                Number(form.bundlePrice) || 0,
+                perBundle,
+              ),
+            )
+          : form.sellingPrice,
+    };
+    const meta = getBundleLotMeta(nextForm, bundleDraft, 'bundle');
+    const updatedDraft = {
+      ...bundleDraft,
+      bundleCount:
+        stockNum > 0 && perBundle > 0
+          ? String(roundMoney(stockNum / perBundle))
+          : bundleDraft.bundleCount,
+    };
+    if (perBundle > 1 && meta.lotUnits > 0 && meta.lotBundles > 0) {
+      if (bundleDraft.lotBuy.trim() !== '') {
+        updatedFormCostFromLot(nextForm, updatedDraft, meta.lotUnits, meta.lotBundles);
+      } else if (bundleDraft.bundleBuy.trim() !== '') {
+        nextForm.costPrice = String(
+          computeUnitRateFromPack(Number(bundleDraft.bundleBuy) || 0, perBundle),
+        );
+      }
+      if (bundleDraft.lotWholesale.trim() !== '') {
+        nextForm.wholesalePrice = String(
+          computeUnitRateFromPack(
+            Number(bundleDraft.lotWholesale) || 0,
+            meta.lotUnits,
+          ),
+        );
+      } else if (bundleDraft.bundleWholesale.trim() !== '') {
+        nextForm.wholesalePrice = String(
+          computeUnitRateFromPack(
+            Number(bundleDraft.bundleWholesale) || 0,
+            perBundle,
+          ),
+        );
+      }
+    }
+    setForm(nextForm);
+    setBundleDraft(updatedDraft);
+  };
+
+  function updatedFormCostFromLot(
+    f: typeof form,
+    d: typeof bundleDraft,
+    lotUnits: number,
+    lotBundles: number,
+  ) {
+    const lotBuy = Number(d.lotBuy) || 0;
+    d.bundleBuy = String(roundMoney(lotBuy / lotBundles));
+    f.costPrice = String(computeUnitRateFromPack(lotBuy, lotUnits));
+  }
+
+  const handleBundleLotBuyChange = (raw: string) => {
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
+    const parsed = Number(raw);
+    if (raw.trim() === '') {
+      setBundleDraft((prev) => ({ ...prev, lotBuy: '', bundleBuy: '' }));
+      setForm((prev) => ({ ...prev, costPrice: '' }));
+      return;
+    }
+    if (!Number.isFinite(parsed) || meta.lotBundles <= 0 || meta.lotUnits <= 0) {
+      setBundleDraft((prev) => ({ ...prev, lotBuy: raw }));
+      return;
+    }
+    setBundleDraft((prev) => ({
+      ...prev,
+      lotBuy: raw,
+      bundleBuy: String(roundMoney(parsed / meta.lotBundles)),
+    }));
+    setForm((prev) => ({
+      ...prev,
+      costPrice: String(computeUnitRateFromPack(parsed, meta.lotUnits)),
+    }));
+  };
+
+  const handleBundleBuyChange = (raw: string) => {
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
+    const parsed = Number(raw);
+    if (raw.trim() === '') {
+      setBundleDraft((prev) => ({ ...prev, bundleBuy: '', lotBuy: '' }));
+      setForm((prev) => ({ ...prev, costPrice: '' }));
+      return;
+    }
+    if (!Number.isFinite(parsed) || meta.perBundle <= 1) {
+      setBundleDraft((prev) => ({ ...prev, bundleBuy: raw }));
+      return;
+    }
+    setBundleDraft((prev) => ({
+      ...prev,
+      bundleBuy: raw,
+      lotBuy:
+        meta.lotBundles > 0
+          ? String(roundMoney(parsed * meta.lotBundles))
+          : '',
+    }));
+    setForm((prev) => ({
+      ...prev,
+      costPrice: String(computeUnitRateFromPack(parsed, meta.perBundle)),
+    }));
+  };
+
+  const handleBundleLotRetailChange = (raw: string) => {
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
+    const parsed = Number(raw);
+    if (raw.trim() === '') {
+      setBundleDraft((prev) => ({ ...prev, lotRetail: '' }));
+      setForm((prev) => ({ ...prev, bundlePrice: '', sellingPrice: '' }));
+      return;
+    }
+    if (!Number.isFinite(parsed) || meta.lotBundles <= 0 || meta.lotUnits <= 0) {
+      setBundleDraft((prev) => ({ ...prev, lotRetail: raw }));
+      return;
+    }
+    setBundleDraft((prev) => ({ ...prev, lotRetail: raw }));
+    setForm((prev) => ({
+      ...prev,
+      bundlePrice: String(roundMoney(parsed / meta.lotBundles)),
+      sellingPrice: String(computeUnitRateFromPack(parsed, meta.lotUnits)),
     }));
   };
 
   const handleBundlePriceChange = (raw: string) => {
-    const perBundle = Number(form.unitsPerBundle) || 0;
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
     const parsed = Number(raw);
     const derivedUnit =
-      perBundle > 1 && raw.trim() !== '' && Number.isFinite(parsed)
-        ? String(computeUnitRateFromPack(parsed, perBundle))
+      meta.perBundle > 1 && raw.trim() !== '' && Number.isFinite(parsed)
+        ? String(computeUnitRateFromPack(parsed, meta.perBundle))
         : raw.trim() === ''
           ? ''
           : form.sellingPrice;
@@ -447,72 +1063,193 @@ export function InventoryPage() {
       bundlePrice: raw,
       sellingPrice: derivedUnit,
     }));
-    const perPack = Number(form.unitsPerPack) || 0;
-    if (perPack > 1 && perBundle > 1) {
+    setBundleDraft((prev) => ({
+      ...prev,
+      lotRetail:
+        meta.lotBundles > 0 && raw.trim() !== '' && Number.isFinite(parsed)
+          ? String(roundMoney(parsed * meta.lotBundles))
+          : raw.trim() === ''
+            ? ''
+            : prev.lotRetail,
+    }));
+  };
+
+  const handleBundleLotWholesaleChange = (raw: string) => {
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
+    const parsed = Number(raw);
+    if (raw.trim() === '') {
+      setBundleDraft((prev) => ({
+        ...prev,
+        lotWholesale: '',
+        bundleWholesale: '',
+      }));
+      setForm((prev) => ({ ...prev, wholesalePrice: '' }));
+      return;
+    }
+    if (!Number.isFinite(parsed) || meta.lotBundles <= 0 || meta.lotUnits <= 0) {
+      setBundleDraft((prev) => ({ ...prev, lotWholesale: raw }));
+      return;
+    }
+    setBundleDraft((prev) => ({
+      ...prev,
+      lotWholesale: raw,
+      bundleWholesale: String(roundMoney(parsed / meta.lotBundles)),
+    }));
+    setForm((prev) => ({
+      ...prev,
+      wholesalePrice: String(computeUnitRateFromPack(parsed, meta.lotUnits)),
+    }));
+  };
+
+  const handleBundleWholesaleChange = (raw: string) => {
+    setSwitchedWithSinglePrices(false);
+    const meta = getBundleLotMeta();
+    const parsed = Number(raw);
+    if (raw.trim() === '') {
+      setBundleDraft((prev) => ({
+        ...prev,
+        bundleWholesale: '',
+        lotWholesale: '',
+      }));
+      setForm((prev) => ({ ...prev, wholesalePrice: '' }));
+      return;
+    }
+    if (!Number.isFinite(parsed) || meta.perBundle <= 1) {
+      setBundleDraft((prev) => ({ ...prev, bundleWholesale: raw }));
+      return;
+    }
+    setBundleDraft((prev) => ({
+      ...prev,
+      bundleWholesale: raw,
+      lotWholesale:
+        meta.lotBundles > 0
+          ? String(roundMoney(parsed * meta.lotBundles))
+          : '',
+    }));
+    setForm((prev) => ({
+      ...prev,
+      wholesalePrice: String(computeUnitRateFromPack(parsed, meta.perBundle)),
+    }));
+  };
+
+  const handleUnitPriceChange = (
+    field: 'costPrice' | 'sellingPrice' | 'wholesalePrice',
+    raw: string,
+  ) => {
+    setSwitchedWithSinglePrices(false);
+    const nextForm = { ...form, [field]: raw };
+    if (field === 'sellingPrice') {
+      const perBundle = Number(form.unitsPerBundle) || 0;
+      if (packagingMode === 'bundle' && form.bundleUnit && perBundle > 1) {
+        nextForm.bundlePrice =
+          raw.trim() !== '' && Number.isFinite(Number(raw))
+            ? String(computePackRateFromUnit(Number(raw), perBundle))
+            : '';
+      }
+    }
+    setForm(nextForm);
+
+    if (packagingMode === 'bundle') {
+      setBundleDraft((prev) =>
+        syncBundleDraftFromUnitRates(nextForm, prev, 'bundle'),
+      );
+      return;
+    }
+
+    if (packagingMode === 'pack') {
+      const perPack = Number(form.unitsPerPack) || 0;
+      const draftKey =
+        field === 'costPrice'
+          ? 'cost'
+          : field === 'sellingPrice'
+            ? 'retail'
+            : 'wholesale';
       setPackRateDraft((prev) => ({
         ...prev,
-        retail:
-          raw.trim() !== '' && Number.isFinite(parsed)
-            ? String(roundMoney((perPack / perBundle) * parsed))
+        [draftKey]:
+          perPack > 1 && raw.trim() !== '' && Number.isFinite(Number(raw))
+            ? String(computePackRateFromUnit(Number(raw), perPack))
             : '',
       }));
     }
   };
 
-  const handlePackRateChange = (field: 'cost' | 'retail', raw: string) => {
+  const handlePackCountChange = (rawCount: string) => {
+    const countNum = Number(rawCount) || 0;
+    const stockNum = Number(form.stock) || 0;
+    const nextPerPack =
+      stockNum > 0 && countNum > 0
+        ? computeUnitsPerGroupFromStock(stockNum, countNum)
+        : Number(form.unitsPerPack) || 0;
+    setPackRateDraft((prev) => ({ ...prev, packCount: rawCount }));
+    if (nextPerPack > 1) {
+      handleUnitsPerPackChange(String(nextPerPack));
+    }
+  };
+
+  const handlePackRateChange = (
+    field: 'cost' | 'retail' | 'wholesale',
+    raw: string,
+  ) => {
     setPackRateDraft((prev) => ({ ...prev, [field]: raw }));
     const perPack = Number(form.unitsPerPack) || 0;
     if (perPack <= 1) return;
-    const unitField = field === 'cost' ? 'costPrice' : 'sellingPrice';
+    const unitField =
+      field === 'cost'
+        ? 'costPrice'
+        : field === 'retail'
+          ? 'sellingPrice'
+          : 'wholesalePrice';
     if (raw.trim() === '') {
       setForm((prev) => ({
         ...prev,
         [unitField]: '',
-        ...(field === 'retail' && prev.bundleUnit ? { bundlePrice: '' } : {}),
       }));
       return;
     }
     const parsed = Number(raw);
     if (!Number.isFinite(parsed)) return;
     const perUnit = computeUnitRateFromPack(parsed, perPack);
-    setForm((prev) => {
-      const perBundle = Number(prev.unitsPerBundle) || 0;
-      const hasBundle = Boolean(prev.bundleUnit) && perBundle > 1;
-      return {
-        ...prev,
-        [unitField]: String(perUnit),
-        ...(field === 'retail' && hasBundle
-          ? {
-              bundlePrice: String(
-                roundMoney(parsed / (perPack / perBundle)),
-              ),
-            }
-          : {}),
-      };
-    });
+    setForm((prev) => ({
+      ...prev,
+      [unitField]: String(perUnit),
+    }));
   };
 
   const handleUnitsPerPackChange = (raw: string, nextBundlesStr?: string) => {
     const perPack = Number(raw) || 0;
-    setForm((prev) => {
-      const perBundle = Number(prev.unitsPerBundle) || 0;
-      const hasBundle = Boolean(prev.bundleUnit) && perBundle > 1;
-      return {
-        ...prev,
-        unitsPerPack: raw,
-        bundlesPerPackDraft:
-          nextBundlesStr !== undefined
-            ? nextBundlesStr
-            : hasBundle && perPack > 0
-              ? String(roundMoney(perPack / perBundle))
-              : prev.bundlesPerPackDraft,
-      };
-    });
-    if (perPack <= 1) {
-      setPackRateDraft({ cost: '', retail: '' });
+    const stockNum = Number(form.stock) || 0;
+    const nextForm = {
+      ...form,
+      unitsPerPack: raw,
+      bundlesPerPackDraft:
+        nextBundlesStr !== undefined
+          ? nextBundlesStr
+          : form.bundlesPerPackDraft,
+    };
+    setForm(nextForm);
+    if (packagingMode === 'bundle') {
+      setBundleDraft((prev) =>
+        syncBundleDraftFromUnitRates(nextForm, prev, 'bundle'),
+      );
       return;
     }
-    setPackRateDraft({
+    if (perPack <= 1) {
+      setPackRateDraft((prev) => ({
+        ...prev,
+        cost: '',
+        retail: '',
+        wholesale: '',
+      }));
+      return;
+    }
+    setPackRateDraft((prev) => ({
+      ...prev,
+      packCount:
+        stockNum > 0
+          ? String(roundMoney(stockNum / perPack))
+          : prev.packCount,
       cost:
         form.costPrice.trim() !== ''
           ? String(computePackRateFromUnit(Number(form.costPrice) || 0, perPack))
@@ -523,7 +1260,16 @@ export function InventoryPage() {
               computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
             )
           : '',
-    });
+      wholesale:
+        form.wholesalePrice.trim() !== ''
+          ? String(
+              computePackRateFromUnit(
+                Number(form.wholesalePrice) || 0,
+                perPack,
+              ),
+            )
+          : '',
+    }));
   };
 
   const handleBundlesPerPackChange = (raw: string) => {
@@ -543,19 +1289,49 @@ export function InventoryPage() {
       );
       return;
     }
+    const perBundle = Number(form.unitsPerBundle) || 0;
+    const perPack = Number(form.unitsPerPack) || 0;
+    if (packagingMode === 'bundle' && perBundle <= 1) {
+      setProductError(
+        `Enter how many ${form.bundleUnit || 'bundle'}s or how many ${form.unit} per ${form.bundleUnit || 'bundle'} (must be > 1), or switch to Single (${form.unit}).`,
+      );
+      return;
+    }
+    if (packagingMode === 'pack' && perPack <= 1) {
+      setProductError(
+        `Enter how many ${form.unit} per ${form.packUnit || 'pack'} (must be > 1), or switch to Single (${form.unit}).`,
+      );
+      return;
+    }
     setProductError(null);
     setSavingProduct(true);
     try {
-      const perBundle = Number(form.unitsPerBundle) || 0;
-      const hasBundle = Boolean(form.bundleUnit) && perBundle > 1;
-      const perPack = Number(form.unitsPerPack) || 0;
-      const hasPack = Boolean(form.packUnit) && perPack > 1;
-      const hasWs = form.wholesalePrice.trim() !== '';
-      const wsInputNum = hasWs ? Number(form.wholesalePrice) || 0 : undefined;
+      const hasBundle =
+        packagingMode === 'bundle' && Boolean(form.bundleUnit) && perBundle > 1;
+      const hasPack =
+        packagingMode !== 'single' && Boolean(form.packUnit) && perPack > 1;
+
       const hasBundlePrice = hasBundle && form.bundlePrice.trim() !== '';
       const bundlePriceNum = hasBundlePrice
         ? Number(form.bundlePrice) || 0
         : undefined;
+
+      const wsPackRaw =
+        packagingMode === 'bundle'
+          ? bundleDraft.lotWholesale
+          : packagingMode === 'pack'
+            ? packRateDraft.wholesale
+            : '';
+      const hasWsPack = hasPack && wsPackRaw.trim() !== '';
+      const wsPackNum = hasWsPack ? Number(wsPackRaw) || 0 : undefined;
+
+      const hasUnitWs = form.wholesalePrice.trim() !== '';
+      const unitWsNum = hasUnitWs
+        ? Number(form.wholesalePrice) || 0
+        : hasWsPack
+          ? computeUnitRateFromPack(wsPackNum!, perPack)
+          : undefined;
+
       await addOrUpdateProduct({
         id: editing?.id,
         name: form.name,
@@ -566,16 +1342,12 @@ export function InventoryPage() {
         bundleUnit: hasBundle ? form.bundleUnit : undefined,
         unitsPerBundle: hasBundle ? perBundle : undefined,
         bundlePrice: bundlePriceNum,
-        packUnit: form.packUnit || undefined,
-        unitsPerPack: perPack > 1 ? perPack : undefined,
+        packUnit: hasPack ? form.packUnit : undefined,
+        unitsPerPack: hasPack ? perPack : undefined,
         costPrice: Number(form.costPrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
-        wholesalePackPrice: hasPack && hasWs ? wsInputNum : undefined,
-        wholesalePrice: hasWs
-          ? hasPack
-            ? computeUnitRateFromPack(wsInputNum!, perPack)
-            : wsInputNum
-          : undefined,
+        wholesalePackPrice: wsPackNum,
+        wholesalePrice: unitWsNum,
         stock: Number(form.stock) || 0,
         lowStockThreshold: Number(form.lowStockThreshold) || 0,
         mfdDate: form.mfdDate || undefined,
@@ -1943,15 +2715,14 @@ export function InventoryPage() {
 
                   <div className="form-grid">
                     <div>
-                      <label className="field-label">Current Stock Qty</label>
+                      <label className="field-label">Total Stock Qty</label>
                       <input
                         type="number"
                         step="any"
                         className="input tabular"
                         value={form.stock}
-                        onChange={(e) =>
-                          setForm({ ...form, stock: e.target.value })
-                        }
+                        onChange={(e) => handleStockQtyChange(e.target.value)}
+                        placeholder="e.g. 2000"
                       />
                     </div>
                     <div>
@@ -1970,374 +2741,367 @@ export function InventoryPage() {
                     </div>
                   </div>
 
-                  <div className="form-grid">
-                    <div>
-                      <label className="field-label">
-                        Bundle / Inner Pack (optional)
-                      </label>
-                      <select
-                        className="select"
-                        value={form.bundleUnit}
-                        onChange={(e) => {
-                          const nextBundle = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            bundleUnit: nextBundle,
-                            unitsPerBundle:
-                              nextBundle && !prev.unitsPerBundle
-                                ? '50'
-                                : !nextBundle
-                                  ? ''
-                                  : prev.unitsPerBundle,
-                            bundlePrice: !nextBundle ? '' : prev.bundlePrice,
-                          }));
-                        }}
-                      >
-                        {BUNDLE_UNIT_OPTIONS.map((u) => (
-                          <option key={u || 'none'} value={u}>
-                            {u || 'None (no middle bundle)'}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="field-label">
-                        {form.unit} per {form.bundleUnit || 'Bundle'}
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        step="any"
-                        disabled={!form.bundleUnit}
-                        className="input tabular"
-                        value={form.unitsPerBundle}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          const perBundle = Number(raw) || 0;
-                          const bundles = Number(form.bundlesPerPackDraft) || 0;
-                          const nextPackUnits =
-                            perBundle > 1 && bundles > 0
-                              ? String(roundMoney(bundles * perBundle))
-                              : form.unitsPerPack;
-                          setForm((prev) => ({
-                            ...prev,
-                            unitsPerBundle: raw,
-                            unitsPerPack: form.packUnit ? nextPackUnits : prev.unitsPerPack,
-                            sellingPrice:
-                              perBundle > 1 && prev.bundlePrice.trim() !== ''
-                                ? String(
-                                    computeUnitRateFromPack(
-                                      Number(prev.bundlePrice) || 0,
-                                      perBundle,
-                                    ),
-                                  )
-                                : prev.sellingPrice,
-                          }));
-                        }}
-                        placeholder="e.g. 50"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="form-grid">
-                    <div>
-                      <label className="field-label">
-                        Bulk Pack (Bori / Peti / Box)
-                      </label>
-                      <select
-                        className="select"
-                        value={form.packUnit}
-                        onChange={(e) => {
-                          const nextPack = e.target.value;
-                          const perBundle = Number(form.unitsPerBundle) || 0;
-                          const hasBundle =
-                            Boolean(form.bundleUnit) && perBundle > 1;
-                          if (!nextPack) {
-                            setForm((prev) => ({
-                              ...prev,
-                              packUnit: '',
-                              unitsPerPack: '',
-                              bundlesPerPackDraft: '',
-                            }));
-                            setPackRateDraft({ cost: '', retail: '' });
-                            return;
-                          }
-                          if (hasBundle) {
-                            const nextBundles = form.bundlesPerPackDraft || '40';
-                            const nextUnits = String(
-                              roundMoney((Number(nextBundles) || 0) * perBundle),
-                            );
-                            setForm((prev) => ({
-                              ...prev,
-                              packUnit: nextPack,
-                              bundlesPerPackDraft: nextBundles,
-                              unitsPerPack: nextUnits,
-                            }));
-                            handleUnitsPerPackChange(nextUnits, nextBundles);
-                          } else {
-                            const nextUnits = form.unitsPerPack || '20';
-                            setForm((prev) => ({
-                              ...prev,
-                              packUnit: nextPack,
-                              unitsPerPack: nextUnits,
-                            }));
-                            handleUnitsPerPackChange(nextUnits);
-                          }
-                        }}
-                      >
-                        {PACK_UNIT_OPTIONS.map((u) => (
-                          <option key={u || 'none'} value={u}>
-                            {u || 'None (single unit only)'}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {form.bundleUnit && Number(form.unitsPerBundle) > 1 ? (
-                      <div>
-                        <label className="field-label">
-                          {form.bundleUnit} per {form.packUnit || 'Peti / Bori'}
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          step="any"
-                          disabled={!form.packUnit}
-                          className="input tabular"
-                          value={form.bundlesPerPackDraft}
-                          onChange={(e) =>
-                            handleBundlesPerPackChange(e.target.value)
-                          }
-                          placeholder="e.g. 40"
-                        />
-                      </div>
-                    ) : (
-                      <div>
-                        <label className="field-label">
-                          {form.unit} per {form.packUnit || 'Bori / Peti'}
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          step="any"
-                          disabled={!form.packUnit}
-                          className="input tabular"
-                          value={form.unitsPerPack}
-                          onChange={(e) =>
-                            handleUnitsPerPackChange(e.target.value)
-                          }
-                          placeholder="e.g. 20 or 25"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {form.packUnit && Number(form.unitsPerPack) > 1 && (
-                    <div className="inv-pack-rate-box">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 700,
-                            color: 'var(--primary-ink)',
-                          }}
+                  <div>
+                    <label className="field-label">
+                      Stock Division / Pricing Type
+                    </label>
+                    <div
+                      className="inv-view-switcher"
+                      role="group"
+                      aria-label="Stock division mode"
+                      style={{ width: '100%' }}
+                    >
+                      {(
+                        [
+                          { id: 'single', label: `Single (${form.unit})` },
+                          { id: 'bundle', label: 'Bundle / Inner Pack' },
+                          { id: 'pack', label: 'Bulk Pack (Bori / Peti)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`inv-view-btn ${packagingMode === opt.id ? 'active' : ''}`}
+                          style={{ flex: 1, justifyContent: 'center' }}
+                          aria-pressed={packagingMode === opt.id}
+                          onClick={() => switchPackagingMode(opt.id)}
                         >
-                          Quick {form.packUnit.toUpperCase()} Rate Calculator (1{' '}
-                          {form.packUnit} ={' '}
-                          {form.bundleUnit && Number(form.unitsPerBundle) > 1
-                            ? `${roundMoney(Number(form.unitsPerPack) / Number(form.unitsPerBundle))} ${form.bundleUnit} × ${form.unitsPerBundle} ${form.unit} = ${form.unitsPerPack} ${form.unit}`
-                            : `${form.unitsPerPack} ${form.unit}`}
-                          )
-                        </span>
-                        <span style={{ fontSize: 11, color: 'var(--primary-ink)' }}>
-                          {form.bundleUnit && Number(form.unitsPerBundle) > 1 && form.costPrice
-                            ? `Cost/${form.bundleUnit}: ${formatCurrency(computePackRateFromUnit(Number(form.costPrice) || 0, Number(form.unitsPerBundle)), sym)}`
-                            : `Auto-calculates per-${form.unit} price below`}
-                        </span>
-                      </div>
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns:
-                            'repeat(auto-fit, minmax(140px, 1fr))',
-                          gap: 8,
-                        }}
-                      >
-                        <div>
-                          <label
-                            className="field-label"
-                            style={{ color: 'var(--primary-ink)' }}
-                          >
-                            Cost / {form.packUnit} ({sym})
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            className="input tabular"
-                            value={packRateDraft.cost}
-                            onChange={(e) =>
-                              handlePackRateChange('cost', e.target.value)
-                            }
-                            placeholder="e.g. 900"
-                          />
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {packagingMode === 'bundle' && (() => {
+                    const meta = getBundleLotMeta();
+                    const divisionText = formatBundleDivisionSummary({
+                      totalStock: meta.stockNum,
+                      unitsPerBundle: meta.perBundle,
+                      unitLabel: form.unit,
+                      bundleLabel: form.bundleUnit || 'bundle',
+                      packLabel: form.packUnit || undefined,
+                      bundlesPerPack: meta.bundlesPerPack || undefined,
+                    });
+                    return (
+                      <div className="inv-pack-rate-box" style={{ gap: 10 }}>
+                        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              Bundle Unit
+                            </label>
+                            <select
+                              className="select"
+                              value={form.bundleUnit || 'bundle'}
+                              onChange={(e) =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  bundleUnit: e.target.value,
+                                }))
+                              }
+                            >
+                              {BUNDLE_UNIT_OPTIONS.filter(Boolean).map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              No. of {form.bundleUnit || 'bundle'}s
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              className="input tabular"
+                              value={bundleDraft.bundleCount}
+                              onChange={(e) =>
+                                handleBundleCountChange(e.target.value)
+                              }
+                              placeholder="e.g. 40"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              {form.unit} / {form.bundleUnit || 'bundle'}
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              className="input tabular"
+                              value={form.unitsPerBundle}
+                              onChange={(e) =>
+                                handleUnitsPerBundleChange(e.target.value)
+                              }
+                              placeholder="Auto e.g. 50"
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label
-                            className="field-label"
-                            style={{ color: 'var(--primary-ink)' }}
-                          >
-                            Retail / {form.packUnit} ({sym})
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            className="input tabular"
-                            value={packRateDraft.retail}
-                            onChange={(e) =>
-                              handlePackRateChange('retail', e.target.value)
-                            }
-                            placeholder="e.g. 1000"
-                          />
+
+                        <div className="form-grid">
+                          <div>
+                            <label className="field-label">
+                              Outer Bulk Pack (optional)
+                            </label>
+                            <select
+                              className="select"
+                              value={form.packUnit}
+                              onChange={(e) => {
+                                const nextPack = e.target.value;
+                                const perBundle = Number(form.unitsPerBundle) || 0;
+                                if (!nextPack) {
+                                  const nextForm = {
+                                    ...form,
+                                    packUnit: '',
+                                    unitsPerPack: '',
+                                    bundlesPerPackDraft: '',
+                                  };
+                                  setForm(nextForm);
+                                  setBundleDraft((prev) =>
+                                    syncBundleDraftFromUnitRates(
+                                      nextForm,
+                                      prev,
+                                      'bundle',
+                                    ),
+                                  );
+                                  return;
+                                }
+                                const defaultBundles =
+                                  form.bundlesPerPackDraft ||
+                                  bundleDraft.bundleCount ||
+                                  '40';
+                                const nextUnits =
+                                  perBundle > 1
+                                    ? String(
+                                        roundMoney(
+                                          (Number(defaultBundles) || 0) *
+                                            perBundle,
+                                        ),
+                                      )
+                                    : '';
+                                const nextForm = {
+                                  ...form,
+                                  packUnit: nextPack,
+                                  bundlesPerPackDraft: defaultBundles,
+                                  unitsPerPack: nextUnits,
+                                };
+                                setForm(nextForm);
+                                setBundleDraft((prev) =>
+                                  syncBundleDraftFromUnitRates(
+                                    nextForm,
+                                    prev,
+                                    'bundle',
+                                  ),
+                                );
+                              }}
+                            >
+                              {PACK_UNIT_OPTIONS.map((u) => (
+                                <option key={u || 'none'} value={u}>
+                                  {u || 'None (only bundles)'}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          {form.packUnit && (
+                            <div>
+                              <label className="field-label">
+                                {form.bundleUnit || 'bundle'} per {form.packUnit}
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                step="any"
+                                className="input tabular"
+                                value={form.bundlesPerPackDraft}
+                                onChange={(e) =>
+                                  handleBundlesPerPackChange(e.target.value)
+                                }
+                                placeholder="e.g. 40"
+                              />
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    </div>
-                  )}
 
-                  {form.bundleUnit && Number(form.unitsPerBundle) > 1 && (
-                    <div className="form-grid">
-                      <div>
-                        <label className="field-label">
-                          Cost Price / {form.unit} ({sym})
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          className="input tabular"
-                          value={form.costPrice}
-                          onChange={(e) =>
-                            handleUnitPriceChange('costPrice', e.target.value)
-                          }
-                          placeholder="0"
-                        />
+                        {divisionText && (
+                          <div
+                            className="tabular"
+                            style={{
+                              padding: '7px 10px',
+                              borderRadius: 7,
+                              background: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              color: 'var(--primary-ink)',
+                            }}
+                          >
+                            Total Division: {divisionText}
+                          </div>
+                        )}
                       </div>
-                      <div>
-                        <label className="field-label">
-                          Retail Price / {form.bundleUnit} ({sym}) *
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          required
-                          className="input tabular"
-                          value={form.bundlePrice}
-                          onChange={(e) =>
-                            handleBundlePriceChange(e.target.value)
-                          }
-                          placeholder="e.g. 25"
-                        />
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
-                  {!(form.bundleUnit && Number(form.unitsPerBundle) > 1) ? (
-                    <div className="form-grid">
-                      <div>
-                        <label className="field-label">
-                          Cost Price / {form.unit} ({sym})
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          className="input tabular"
-                          value={form.costPrice}
-                          onChange={(e) =>
-                            handleUnitPriceChange('costPrice', e.target.value)
-                          }
-                          placeholder="0"
-                        />
-                      </div>
-                      <div>
-                        <label className="field-label">
-                          Retail Price / {form.unit} ({sym}) *
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          required
-                          className="input tabular"
-                          value={form.sellingPrice}
-                          onChange={(e) =>
-                            handleUnitPriceChange('sellingPrice', e.target.value)
-                          }
-                          placeholder="0"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="field-label">
-                        Retail Price / {form.unit} ({sym}) — auto from{' '}
-                        {form.bundleUnit}
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        className="input tabular"
-                        value={form.sellingPrice}
-                        onChange={(e) =>
-                          handleUnitPriceChange('sellingPrice', e.target.value)
-                        }
-                        placeholder="0"
-                      />
-                    </div>
-                  )}
-
-                  {(() => {
-                    const perBundle = Number(form.unitsPerBundle) || 0;
-                    const hasBundle =
-                      Boolean(form.bundleUnit) && perBundle > 1;
+                  {packagingMode === 'pack' && (() => {
+                    const stockNum = Number(form.stock) || 0;
                     const perPack = Number(form.unitsPerPack) || 0;
-                    const hasPack = Boolean(form.packUnit) && perPack > 1;
+                    const packCount =
+                      stockNum > 0 && perPack > 1
+                        ? roundMoney(stockNum / perPack)
+                        : Number(packRateDraft.packCount) || 0;
+                    return (
+                      <div className="inv-pack-rate-box" style={{ gap: 10 }}>
+                        <div
+                          className="form-grid"
+                          style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+                        >
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              Bulk Pack Unit
+                            </label>
+                            <select
+                              className="select"
+                              value={form.packUnit || 'bori'}
+                              onChange={(e) =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  packUnit: e.target.value,
+                                }))
+                              }
+                            >
+                              {PACK_UNIT_OPTIONS.filter(Boolean).map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              No. of {form.packUnit || 'pack'}s
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              className="input tabular"
+                              value={packRateDraft.packCount}
+                              onChange={(e) =>
+                                handlePackCountChange(e.target.value)
+                              }
+                              placeholder="e.g. 5"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              className="field-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              {form.unit} / {form.packUnit || 'pack'}
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              className="input tabular"
+                              value={form.unitsPerPack}
+                              onChange={(e) =>
+                                handleUnitsPerPackChange(e.target.value)
+                              }
+                              placeholder="e.g. 20"
+                            />
+                          </div>
+                        </div>
+
+                        {perPack > 1 && (
+                          <div
+                            className="tabular"
+                            style={{
+                              padding: '7px 10px',
+                              borderRadius: 7,
+                              background: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              color: 'var(--primary-ink)',
+                            }}
+                          >
+                            Total Division:{' '}
+                            {stockNum > 0
+                              ? `${packCount} ${form.packUnit} × ${perPack} ${form.unit} = ${stockNum} ${form.unit}`
+                              : `1 ${form.packUnit} = ${perPack} ${form.unit}`}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {packagingMode === 'single' && (() => {
                     const cost = Number(form.costPrice) || 0;
                     const retail = Number(form.sellingPrice) || 0;
-                    const bundleCost = hasBundle
-                      ? computePackRateFromUnit(cost, perBundle)
-                      : cost;
-                    const bundleRetail = hasBundle
-                      ? form.bundlePrice.trim() !== ''
-                        ? Number(form.bundlePrice) || 0
-                        : computePackRateFromUnit(retail, perBundle)
-                      : retail;
-                    const rInfo = computeProfitMargin(bundleCost, bundleRetail);
-
-                    const packCost = hasPack
-                      ? computePackRateFromUnit(cost, perPack)
-                      : cost;
+                    const rInfo = computeProfitMargin(cost, retail);
                     const hasWs = form.wholesalePrice.trim() !== '';
                     const wsVal = hasWs ? Number(form.wholesalePrice) || 0 : null;
                     const wInfo =
-                      wsVal !== null ? computeProfitMargin(packCost, wsVal) : null;
-
+                      wsVal !== null ? computeProfitMargin(cost, wsVal) : null;
                     return (
                       <>
+                        <div className="form-grid">
+                          <div>
+                            <label className="field-label">
+                              Buy / Cost Price / {form.unit} ({sym})
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              className="input tabular"
+                              value={form.costPrice}
+                              onChange={(e) =>
+                                handleUnitPriceChange('costPrice', e.target.value)
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label">
+                              Retail Price / {form.unit} ({sym}) *
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              required
+                              className="input tabular"
+                              value={form.sellingPrice}
+                              onChange={(e) =>
+                                handleUnitPriceChange('sellingPrice', e.target.value)
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
                         <div>
                           <label className="field-label">
-                            Wholesale Price / {hasPack ? form.packUnit : form.unit}{' '}
-                            ({sym}, optional)
+                            Wholesale Price / {form.unit} ({sym}, optional)
                           </label>
                           <input
                             type="number"
@@ -2351,19 +3115,385 @@ export function InventoryPage() {
                                 e.target.value,
                               )
                             }
-                            placeholder={
-                              hasPack
-                                ? `Rate per 1 ${form.packUnit} (e.g. 940)`
-                                : 'Leave blank if none'
-                            }
+                            placeholder="Leave blank if none"
                           />
                         </div>
 
                         <div className="inv-profit-compare tabular">
                           <div className="inv-profit-col">
                             <span className="inv-more-label">
-                              Retail (+ / -) % (Per{' '}
-                              {hasBundle ? form.bundleUnit : form.unit})
+                              Retail (+ / -) % (Per {form.unit})
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              <span
+                                className={`badge ${rInfo.status === 'loss'
+                                    ? 'badge-danger'
+                                    : rInfo.status === 'profit'
+                                      ? 'badge-success'
+                                      : 'badge-neutral'
+                                  }`}
+                              >
+                                {formatPercentOnly(rInfo)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="inv-profit-col">
+                            <span className="inv-more-label">
+                              Wholesale (+ / -) % (Per {form.unit})
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              {wInfo ? (
+                                <span
+                                  className={`badge ${wInfo.status === 'loss'
+                                      ? 'badge-danger'
+                                      : wInfo.status === 'profit'
+                                        ? 'badge-success'
+                                        : 'badge-neutral'
+                                    }`}
+                                >
+                                  {formatPercentOnly(wInfo)}
+                                </span>
+                              ) : (
+                                <span className="inv-inline-meta">Not entered</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {packagingMode === 'bundle' && (() => {
+                    const meta = getBundleLotMeta();
+                    const bUnit = form.bundleUnit || 'bundle';
+                    const hasLot = meta.lotBundles > 0 && meta.perBundle > 1;
+                    const cost = Number(form.costPrice) || 0;
+                    const retail = Number(form.sellingPrice) || 0;
+                    const bundleCost = meta.perBundle > 1
+                      ? computePackRateFromUnit(cost, meta.perBundle)
+                      : cost;
+                    const bundleRetail =
+                      form.bundlePrice.trim() !== ''
+                        ? Number(form.bundlePrice) || 0
+                        : meta.perBundle > 1
+                          ? computePackRateFromUnit(retail, meta.perBundle)
+                          : retail;
+                    const rInfo = computeProfitMargin(bundleCost, bundleRetail);
+
+                    const lotBuyNum =
+                      bundleDraft.lotBuy.trim() !== ''
+                        ? Number(bundleDraft.lotBuy) || 0
+                        : meta.lotUnits > 0
+                          ? computePackRateFromUnit(cost, meta.lotUnits)
+                          : bundleCost;
+                    const hasWs =
+                      bundleDraft.lotWholesale.trim() !== '' ||
+                      bundleDraft.bundleWholesale.trim() !== '' ||
+                      form.wholesalePrice.trim() !== '';
+                    const lotWsNum = hasWs
+                      ? bundleDraft.lotWholesale.trim() !== ''
+                        ? Number(bundleDraft.lotWholesale) || 0
+                        : meta.lotUnits > 0
+                          ? computePackRateFromUnit(
+                              Number(form.wholesalePrice) || 0,
+                              meta.lotUnits,
+                            )
+                          : Number(bundleDraft.bundleWholesale) || 0
+                      : null;
+                    const wInfo =
+                      lotWsNum !== null
+                        ? computeProfitMargin(lotBuyNum, lotWsNum)
+                        : null;
+
+                    return (
+                      <>
+                        {switchedWithSinglePrices && hasLot && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              flexWrap: 'wrap',
+                              padding: '7px 10px',
+                              borderRadius: 7,
+                              background: 'var(--primary-soft)',
+                              border: '1px solid var(--border)',
+                              fontSize: 12,
+                            }}
+                          >
+                            <span>
+                              Entered totals earlier? Divide across{' '}
+                              <strong>{meta.lotLabel}</strong> automatically.
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={handleSplitSinglePricesAcrossBundleLot}
+                            >
+                              Auto-Divide by {meta.lotBundles}
+                            </button>
+                          </div>
+                        )}
+
+                        {hasLot ? (
+                          <>
+                            <div className="form-grid">
+                              <div>
+                                <label className="field-label">
+                                  Total Buy — {meta.lotLabel} ({sym})
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.lotBuy}
+                                  onChange={(e) =>
+                                    handleBundleLotBuyChange(e.target.value)
+                                  }
+                                  placeholder="e.g. 900"
+                                />
+                              </div>
+                              <div>
+                                <label className="field-label">
+                                  Buy / {bUnit} ({sym}, auto ÷ {meta.lotBundles})
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.bundleBuy}
+                                  onChange={(e) =>
+                                    handleBundleBuyChange(e.target.value)
+                                  }
+                                  placeholder="Auto"
+                                />
+                              </div>
+                            </div>
+                            <div
+                              className="tabular"
+                              style={{
+                                marginTop: -6,
+                                fontSize: 11.5,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              Auto Buy / {form.unit}:{' '}
+                              <strong>
+                                {formatCurrency(Number(form.costPrice) || 0, sym)}
+                              </strong>
+                            </div>
+
+                            <div className="form-grid">
+                              <div>
+                                <label className="field-label">
+                                  Total Retail — {meta.lotLabel} ({sym})
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.lotRetail}
+                                  onChange={(e) =>
+                                    handleBundleLotRetailChange(e.target.value)
+                                  }
+                                  placeholder="e.g. 1000"
+                                />
+                              </div>
+                              <div>
+                                <label className="field-label">
+                                  Sell / {bUnit} ({sym}) *
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  required
+                                  className="input tabular"
+                                  value={form.bundlePrice}
+                                  onChange={(e) =>
+                                    handleBundlePriceChange(e.target.value)
+                                  }
+                                  placeholder="e.g. 25"
+                                />
+                              </div>
+                            </div>
+                            <div
+                              className="tabular"
+                              style={{
+                                marginTop: -6,
+                                fontSize: 11.5,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              Auto Sell / {form.unit}:{' '}
+                              <strong>
+                                {formatCurrency(
+                                  Number(form.sellingPrice) || 0,
+                                  sym,
+                                )}
+                              </strong>
+                            </div>
+
+                            <div className="form-grid">
+                              <div>
+                                <label className="field-label">
+                                  Wholesale — {meta.lotLabel} ({sym}, optional)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.lotWholesale}
+                                  onChange={(e) =>
+                                    handleBundleLotWholesaleChange(
+                                      e.target.value,
+                                    )
+                                  }
+                                  placeholder="e.g. 940"
+                                />
+                              </div>
+                              <div>
+                                <label className="field-label">
+                                  Wholesale / {bUnit} ({sym}, auto)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.bundleWholesale}
+                                  onChange={(e) =>
+                                    handleBundleWholesaleChange(e.target.value)
+                                  }
+                                  placeholder="Auto"
+                                />
+                              </div>
+                            </div>
+                            {hasWs && (
+                              <div
+                                className="tabular"
+                                style={{
+                                  marginTop: -6,
+                                  fontSize: 11.5,
+                                  color: 'var(--text-muted)',
+                                }}
+                              >
+                                Auto Wholesale / {form.unit}:{' '}
+                                <strong>
+                                  {formatCurrency(
+                                    Number(form.wholesalePrice) || 0,
+                                    sym,
+                                  )}
+                                </strong>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <div className="form-grid">
+                              <div>
+                                <label className="field-label">
+                                  Buy / {bUnit} ({sym})
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={bundleDraft.bundleBuy}
+                                  onChange={(e) =>
+                                    handleBundleBuyChange(e.target.value)
+                                  }
+                                  placeholder="0"
+                                />
+                              </div>
+                              <div>
+                                <label className="field-label">
+                                  Sell / {bUnit} ({sym}) *
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  required
+                                  className="input tabular"
+                                  value={form.bundlePrice}
+                                  onChange={(e) =>
+                                    handleBundlePriceChange(e.target.value)
+                                  }
+                                  placeholder="e.g. 25"
+                                />
+                              </div>
+                            </div>
+                            <div className="form-grid">
+                              <div>
+                                <label className="field-label">
+                                  Buy / {form.unit} ({sym}, auto)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={form.costPrice}
+                                  onChange={(e) =>
+                                    handleUnitPriceChange(
+                                      'costPrice',
+                                      e.target.value,
+                                    )
+                                  }
+                                  placeholder="0"
+                                />
+                              </div>
+                              <div>
+                                <label className="field-label">
+                                  Sell / {form.unit} ({sym}, auto)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="input tabular"
+                                  value={form.sellingPrice}
+                                  onChange={(e) =>
+                                    handleUnitPriceChange(
+                                      'sellingPrice',
+                                      e.target.value,
+                                    )
+                                  }
+                                  placeholder="0"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="field-label">
+                                Wholesale / {bUnit} ({sym}, optional)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="input tabular"
+                                value={bundleDraft.bundleWholesale}
+                                onChange={(e) =>
+                                  handleBundleWholesaleChange(e.target.value)
+                                }
+                                placeholder="Leave blank if none"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        <div className="inv-profit-compare tabular">
+                          <div className="inv-profit-col">
+                            <span className="inv-more-label">
+                              Retail (+ / -) % (Per {bUnit})
                             </span>
                             <div style={{ marginTop: 2 }}>
                               <span
@@ -2382,12 +3512,175 @@ export function InventoryPage() {
                           <div className="inv-profit-col">
                             <span
                               className="inv-more-label"
-                              style={{
-                                color: hasPack ? 'var(--primary-ink)' : undefined,
-                              }}
+                              style={{ color: 'var(--primary-ink)' }}
                             >
-                              Wholesale (+ / -) % (Per{' '}
-                              {hasPack ? form.packUnit : form.unit})
+                              Wholesale (+ / -) % (
+                              {form.packUnit
+                                ? `Per ${form.packUnit}`
+                                : meta.lotLabel || `Per ${bUnit}`}
+                              )
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              {wInfo ? (
+                                <span
+                                  className={`badge ${wInfo.status === 'loss'
+                                      ? 'badge-danger'
+                                      : wInfo.status === 'profit'
+                                        ? 'badge-success'
+                                        : 'badge-neutral'
+                                    }`}
+                                >
+                                  {formatPercentOnly(wInfo)}
+                                </span>
+                              ) : (
+                                <span className="inv-inline-meta">Not entered</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {packagingMode === 'pack' && (() => {
+                    const pUnit = form.packUnit || 'pack';
+                    const perPack = Number(form.unitsPerPack) || 0;
+                    const cost = Number(form.costPrice) || 0;
+                    const retail = Number(form.sellingPrice) || 0;
+                    const rInfo = computeProfitMargin(cost, retail);
+                    const packCost =
+                      perPack > 1
+                        ? computePackRateFromUnit(cost, perPack)
+                        : cost;
+                    const hasWs = packRateDraft.wholesale.trim() !== '';
+                    const wsPackVal = hasWs
+                      ? Number(packRateDraft.wholesale) || 0
+                      : null;
+                    const wInfo =
+                      wsPackVal !== null
+                        ? computeProfitMargin(packCost, wsPackVal)
+                        : null;
+                    return (
+                      <>
+                        <div className="form-grid">
+                          <div>
+                            <label className="field-label">
+                              Buy / {pUnit} ({sym})
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              className="input tabular"
+                              value={packRateDraft.cost}
+                              onChange={(e) =>
+                                handlePackRateChange('cost', e.target.value)
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label">
+                              Buy / {form.unit} ({sym}, auto)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              className="input tabular"
+                              value={form.costPrice}
+                              onChange={(e) =>
+                                handleUnitPriceChange(
+                                  'costPrice',
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="form-grid">
+                          <div>
+                            <label className="field-label">
+                              Retail / {pUnit} ({sym})
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              className="input tabular"
+                              value={packRateDraft.retail}
+                              onChange={(e) =>
+                                handlePackRateChange('retail', e.target.value)
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label">
+                              Retail / {form.unit} ({sym}) *
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              required
+                              className="input tabular"
+                              value={form.sellingPrice}
+                              onChange={(e) =>
+                                handleUnitPriceChange(
+                                  'sellingPrice',
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="field-label">
+                            Wholesale / {pUnit} ({sym}, optional)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            className="input tabular"
+                            value={packRateDraft.wholesale}
+                            onChange={(e) =>
+                              handlePackRateChange('wholesale', e.target.value)
+                            }
+                            placeholder={`Rate per 1 ${pUnit}`}
+                          />
+                        </div>
+
+                        <div className="inv-profit-compare tabular">
+                          <div className="inv-profit-col">
+                            <span className="inv-more-label">
+                              Retail (+ / -) % (Per {form.unit})
+                            </span>
+                            <div style={{ marginTop: 2 }}>
+                              <span
+                                className={`badge ${rInfo.status === 'loss'
+                                    ? 'badge-danger'
+                                    : rInfo.status === 'profit'
+                                      ? 'badge-success'
+                                      : 'badge-neutral'
+                                  }`}
+                              >
+                                {formatPercentOnly(rInfo)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="inv-profit-col">
+                            <span
+                              className="inv-more-label"
+                              style={{ color: 'var(--primary-ink)' }}
+                            >
+                              Wholesale (+ / -) % (Per {pUnit})
                             </span>
                             <div style={{ marginTop: 2 }}>
                               {wInfo ? (
