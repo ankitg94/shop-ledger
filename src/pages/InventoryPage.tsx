@@ -99,6 +99,14 @@ const PACK_UNIT_OPTIONS = [
   'carton',
   'dozen',
 ];
+const BUNDLE_UNIT_OPTIONS = [
+  '',
+  'bundle',
+  'pack',
+  'patti',
+  'laddi',
+  'box',
+];
 
 export function InventoryPage() {
   const { state, addOrUpdateProduct, adjustProductStock, deleteProduct } =
@@ -147,8 +155,12 @@ export function InventoryPage() {
     category: 'Groceries',
     subCategory: '',
     unit: 'pcs',
+    bundleUnit: '',
+    unitsPerBundle: '',
+    bundlePrice: '',
     packUnit: '',
     unitsPerPack: '',
+    bundlesPerPackDraft: '',
     costPrice: '',
     sellingPrice: '',
     wholesalePrice: '',
@@ -165,7 +177,9 @@ export function InventoryPage() {
   // Quick restock modal
   const [restockTarget, setRestockTarget] = useState<Product | null>(null);
   const [restockQty, setRestockQty] = useState('10');
-  const [restockByPack, setRestockByPack] = useState(false);
+  const [restockMode, setRestockMode] = useState<'unit' | 'bundle' | 'pack'>(
+    'unit',
+  );
 
   // Confirm once before Edit / Delete / Restock
   const [pendingAction, setPendingAction] = useState<
@@ -306,8 +320,12 @@ export function InventoryPage() {
           : existingCategories[0] || 'Groceries',
       subCategory: subCategoryFilter !== 'All' ? subCategoryFilter : '',
       unit: 'pcs',
+      bundleUnit: '',
+      unitsPerBundle: '',
+      bundlePrice: '',
       packUnit: '',
       unitsPerPack: '',
+      bundlesPerPackDraft: '',
       costPrice: '',
       sellingPrice: '',
       wholesalePrice: '',
@@ -325,11 +343,20 @@ export function InventoryPage() {
     setProductError(null);
     setMobileModalTab('form');
     setCalcAppliedNotice(null);
+    const hasBundle =
+      Boolean(product.bundleUnit) &&
+      typeof product.unitsPerBundle === 'number' &&
+      product.unitsPerBundle > 1;
+    const perBundle = hasBundle ? product.unitsPerBundle! : 0;
     const hasPack =
       Boolean(product.packUnit) &&
       typeof product.unitsPerPack === 'number' &&
       product.unitsPerPack > 1;
     const perPack = hasPack ? product.unitsPerPack! : 0;
+    const bundlesPerPackStr =
+      hasBundle && hasPack
+        ? String(roundMoney(perPack / perBundle))
+        : '';
     const initialWholesale = hasPack
       ? product.wholesalePackPrice !== undefined
         ? String(product.wholesalePackPrice)
@@ -339,14 +366,25 @@ export function InventoryPage() {
       : product.wholesalePrice !== undefined
         ? String(product.wholesalePrice)
         : '';
+    const initialBundlePrice = hasBundle
+      ? product.bundlePrice !== undefined
+        ? String(product.bundlePrice)
+        : String(computePackRateFromUnit(product.sellingPrice, perBundle))
+      : '';
     setForm({
       name: product.name,
       sku: product.sku,
       category: product.category,
       subCategory: product.subCategory ?? '',
       unit: product.unit,
+      bundleUnit: product.bundleUnit ?? '',
+      unitsPerBundle: product.unitsPerBundle
+        ? String(product.unitsPerBundle)
+        : '',
+      bundlePrice: initialBundlePrice,
       packUnit: product.packUnit ?? '',
       unitsPerPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
+      bundlesPerPackDraft: bundlesPerPackStr,
       costPrice: String(product.costPrice),
       sellingPrice: String(product.sellingPrice),
       wholesalePrice: initialWholesale,
@@ -370,7 +408,19 @@ export function InventoryPage() {
     field: 'costPrice' | 'sellingPrice' | 'wholesalePrice',
     raw: string,
   ) => {
-    setForm((prev) => ({ ...prev, [field]: raw }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: raw };
+      if (field === 'sellingPrice') {
+        const perBundle = Number(prev.unitsPerBundle) || 0;
+        if (prev.bundleUnit && perBundle > 1) {
+          next.bundlePrice =
+            raw.trim() !== '' && Number.isFinite(Number(raw))
+              ? String(computePackRateFromUnit(Number(raw), perBundle))
+              : '';
+        }
+      }
+      return next;
+    });
     if (field === 'wholesalePrice') return;
     const perPack = Number(form.unitsPerPack) || 0;
     const draftKey = field === 'costPrice' ? 'cost' : 'retail';
@@ -383,26 +433,81 @@ export function InventoryPage() {
     }));
   };
 
+  const handleBundlePriceChange = (raw: string) => {
+    const perBundle = Number(form.unitsPerBundle) || 0;
+    const parsed = Number(raw);
+    const derivedUnit =
+      perBundle > 1 && raw.trim() !== '' && Number.isFinite(parsed)
+        ? String(computeUnitRateFromPack(parsed, perBundle))
+        : raw.trim() === ''
+          ? ''
+          : form.sellingPrice;
+    setForm((prev) => ({
+      ...prev,
+      bundlePrice: raw,
+      sellingPrice: derivedUnit,
+    }));
+    const perPack = Number(form.unitsPerPack) || 0;
+    if (perPack > 1 && perBundle > 1) {
+      setPackRateDraft((prev) => ({
+        ...prev,
+        retail:
+          raw.trim() !== '' && Number.isFinite(parsed)
+            ? String(roundMoney((perPack / perBundle) * parsed))
+            : '',
+      }));
+    }
+  };
+
   const handlePackRateChange = (field: 'cost' | 'retail', raw: string) => {
     setPackRateDraft((prev) => ({ ...prev, [field]: raw }));
     const perPack = Number(form.unitsPerPack) || 0;
     if (perPack <= 1) return;
     const unitField = field === 'cost' ? 'costPrice' : 'sellingPrice';
     if (raw.trim() === '') {
-      setForm((prev) => ({ ...prev, [unitField]: '' }));
+      setForm((prev) => ({
+        ...prev,
+        [unitField]: '',
+        ...(field === 'retail' && prev.bundleUnit ? { bundlePrice: '' } : {}),
+      }));
       return;
     }
     const parsed = Number(raw);
     if (!Number.isFinite(parsed)) return;
-    setForm((prev) => ({
-      ...prev,
-      [unitField]: String(computeUnitRateFromPack(parsed, perPack)),
-    }));
+    const perUnit = computeUnitRateFromPack(parsed, perPack);
+    setForm((prev) => {
+      const perBundle = Number(prev.unitsPerBundle) || 0;
+      const hasBundle = Boolean(prev.bundleUnit) && perBundle > 1;
+      return {
+        ...prev,
+        [unitField]: String(perUnit),
+        ...(field === 'retail' && hasBundle
+          ? {
+              bundlePrice: String(
+                roundMoney(parsed / (perPack / perBundle)),
+              ),
+            }
+          : {}),
+      };
+    });
   };
 
-  const handleUnitsPerPackChange = (raw: string) => {
-    setForm((prev) => ({ ...prev, unitsPerPack: raw }));
+  const handleUnitsPerPackChange = (raw: string, nextBundlesStr?: string) => {
     const perPack = Number(raw) || 0;
+    setForm((prev) => {
+      const perBundle = Number(prev.unitsPerBundle) || 0;
+      const hasBundle = Boolean(prev.bundleUnit) && perBundle > 1;
+      return {
+        ...prev,
+        unitsPerPack: raw,
+        bundlesPerPackDraft:
+          nextBundlesStr !== undefined
+            ? nextBundlesStr
+            : hasBundle && perPack > 0
+              ? String(roundMoney(perPack / perBundle))
+              : prev.bundlesPerPackDraft,
+      };
+    });
     if (perPack <= 1) {
       setPackRateDraft({ cost: '', retail: '' });
       return;
@@ -415,10 +520,18 @@ export function InventoryPage() {
       retail:
         form.sellingPrice.trim() !== ''
           ? String(
-            computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
-          )
+              computePackRateFromUnit(Number(form.sellingPrice) || 0, perPack),
+            )
           : '',
     });
+  };
+
+  const handleBundlesPerPackChange = (raw: string) => {
+    const perBundle = Number(form.unitsPerBundle) || 0;
+    const bundles = Number(raw) || 0;
+    const nextUnitsPerPack =
+      perBundle > 1 && bundles > 0 ? String(roundMoney(bundles * perBundle)) : '';
+    handleUnitsPerPackChange(nextUnitsPerPack, raw);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -433,10 +546,16 @@ export function InventoryPage() {
     setProductError(null);
     setSavingProduct(true);
     try {
+      const perBundle = Number(form.unitsPerBundle) || 0;
+      const hasBundle = Boolean(form.bundleUnit) && perBundle > 1;
       const perPack = Number(form.unitsPerPack) || 0;
       const hasPack = Boolean(form.packUnit) && perPack > 1;
       const hasWs = form.wholesalePrice.trim() !== '';
       const wsInputNum = hasWs ? Number(form.wholesalePrice) || 0 : undefined;
+      const hasBundlePrice = hasBundle && form.bundlePrice.trim() !== '';
+      const bundlePriceNum = hasBundlePrice
+        ? Number(form.bundlePrice) || 0
+        : undefined;
       await addOrUpdateProduct({
         id: editing?.id,
         name: form.name,
@@ -444,6 +563,9 @@ export function InventoryPage() {
         category: form.category,
         subCategory: form.subCategory || undefined,
         unit: form.unit,
+        bundleUnit: hasBundle ? form.bundleUnit : undefined,
+        unitsPerBundle: hasBundle ? perBundle : undefined,
+        bundlePrice: bundlePriceNum,
         packUnit: form.packUnit || undefined,
         unitsPerPack: perPack > 1 ? perPack : undefined,
         costPrice: Number(form.costPrice) || 0,
@@ -476,8 +598,11 @@ export function InventoryPage() {
     const hasPack = Boolean(
       p.packUnit && p.unitsPerPack && p.unitsPerPack > 1,
     );
-    setRestockByPack(hasPack);
-    setRestockQty(hasPack ? '1' : '10');
+    const hasBundle = Boolean(
+      p.bundleUnit && p.unitsPerBundle && p.unitsPerBundle > 1,
+    );
+    setRestockMode(hasPack ? 'pack' : hasBundle ? 'bundle' : 'unit');
+    setRestockQty(hasPack || hasBundle ? '1' : '10');
   };
 
   const confirmPendingAction = async () => {
@@ -517,12 +642,17 @@ export function InventoryPage() {
     if (!restockTarget || actionBusyLabel) return;
     const rawQty = Number(restockQty) || 0;
     const multiplier =
-      restockByPack &&
-        restockTarget.packUnit &&
-        restockTarget.unitsPerPack &&
-        restockTarget.unitsPerPack > 1
+      restockMode === 'pack' &&
+      restockTarget.packUnit &&
+      restockTarget.unitsPerPack &&
+      restockTarget.unitsPerPack > 1
         ? restockTarget.unitsPerPack
-        : 1;
+        : restockMode === 'bundle' &&
+            restockTarget.bundleUnit &&
+            restockTarget.unitsPerBundle &&
+            restockTarget.unitsPerBundle > 1
+          ? restockTarget.unitsPerBundle
+          : 1;
     const delta = roundMoney(rawQty * multiplier);
     if (delta !== 0) {
       setActionBusyLabel(`Updating stock for "${restockTarget.name}"...`);
@@ -789,7 +919,14 @@ export function InventoryPage() {
                 ? computeProfitMargin(p.costPrice, p.wholesalePrice)
                 : null;
             const positiveStock = Math.max(0, p.stock);
-            const retailStockVal = roundMoney(positiveStock * p.sellingPrice);
+            const hasBundle =
+              Boolean(p.bundleUnit) &&
+              typeof p.unitsPerBundle === 'number' &&
+              p.unitsPerBundle > 1;
+            const retailStockVal =
+              hasBundle && p.bundlePrice !== undefined
+                ? roundMoney((positiveStock / p.unitsPerBundle!) * p.bundlePrice)
+                : roundMoney(positiveStock * p.sellingPrice);
             const costStockVal = roundMoney(positiveStock * p.costPrice);
             const packInfo = formatPackBreakdown(p);
             const expiryInfo = getExpiryStatus(p.expiryDate);
@@ -982,17 +1119,44 @@ export function InventoryPage() {
 
                 <div className="inv-more-item">
                   <span className="inv-more-label">
-                    Retail & Cost (Per {p.unit})
+                    Retail &amp; Cost (Per {p.bundleUnit || p.unit})
                   </span>
                   <div className="inv-more-val">
-                    Retail: {formatCurrency(p.sellingPrice, sym)}/{p.unit}
+                    {p.bundleUnit && p.unitsPerBundle && p.unitsPerBundle > 1 ? (
+                      <>
+                        Retail:{' '}
+                        {formatCurrency(
+                          p.bundlePrice ??
+                            computePackRateFromUnit(
+                              p.sellingPrice,
+                              p.unitsPerBundle,
+                            ),
+                          sym,
+                        )}
+                        /{p.bundleUnit}{' '}
+                        <span className="inv-inline-meta">
+                          ({formatCurrency(p.sellingPrice, sym)}/{p.unit})
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        Retail: {formatCurrency(p.sellingPrice, sym)}/{p.unit}
+                      </>
+                    )}
                   </div>
                   <div className="inv-inline-meta">
                     Cost: {formatCurrency(p.costPrice, sym)}/{p.unit}
+                    {p.bundleUnit && p.unitsPerBundle && p.unitsPerBundle > 1
+                      ? ` · ${formatCurrency(computePackRateFromUnit(p.costPrice, p.unitsPerBundle), sym)}/${p.bundleUnit}`
+                      : ''}
                   </div>
                 </div>
 
                 {(() => {
+                  const hasBundle =
+                    Boolean(p.bundleUnit) &&
+                    typeof p.unitsPerBundle === 'number' &&
+                    p.unitsPerBundle > 1;
                   const hasPack =
                     Boolean(p.packUnit) &&
                     typeof p.unitsPerPack === 'number' &&
@@ -1013,6 +1177,16 @@ export function InventoryPage() {
                     packWsPrice !== undefined
                       ? computeProfitMargin(packCost, packWsPrice)
                       : null;
+                  const retailDisplayMargin = hasBundle
+                    ? computeProfitMargin(
+                        computePackRateFromUnit(p.costPrice, p.unitsPerBundle!),
+                        p.bundlePrice ??
+                          computePackRateFromUnit(
+                            p.sellingPrice,
+                            p.unitsPerBundle!,
+                          ),
+                      )
+                    : d.retailMargin;
 
                   return (
                     <>
@@ -1052,17 +1226,17 @@ export function InventoryPage() {
                               className="inv-inline-meta"
                               style={{ marginRight: 6 }}
                             >
-                              Retail ({p.unit}):
+                              Retail ({hasBundle ? p.bundleUnit : p.unit}):
                             </span>
                             <span
-                              className={`badge ${d.retailMargin.status === 'loss'
+                              className={`badge ${retailDisplayMargin.status === 'loss'
                                   ? 'badge-danger'
-                                  : d.retailMargin.status === 'profit'
+                                  : retailDisplayMargin.status === 'profit'
                                     ? 'badge-success'
                                     : 'badge-neutral'
                                 }`}
                             >
-                              {formatPercentOnly(d.retailMargin)}
+                              {formatPercentOnly(retailDisplayMargin)}
                             </span>
                           </div>
                           {wsMargin && (
@@ -1100,9 +1274,17 @@ export function InventoryPage() {
                     Cost: {formatCurrency(d.costStockVal, sym)} · Alert &le;{' '}
                     {p.lowStockThreshold} {p.unit}
                   </div>
+                  {p.bundleUnit && p.unitsPerBundle && p.unitsPerBundle > 1 && (
+                    <div className="inv-inline-meta">
+                      1 {p.bundleUnit} = {p.unitsPerBundle} {p.unit}
+                    </div>
+                  )}
                   {p.packUnit && p.unitsPerPack && p.unitsPerPack > 1 && (
                     <div className="inv-inline-meta">
-                      1 {p.packUnit} = {p.unitsPerPack} {p.unit}
+                      1 {p.packUnit} ={' '}
+                      {p.bundleUnit && p.unitsPerBundle && p.unitsPerBundle > 1
+                        ? `${roundMoney(p.unitsPerPack / p.unitsPerBundle)} ${p.bundleUnit} × ${p.unitsPerBundle} ${p.unit} = ${p.unitsPerPack} ${p.unit}`
+                        : `${p.unitsPerPack} ${p.unit}`}
                       {d.packInfo ? ` (${d.packInfo})` : ''}
                     </div>
                   )}
@@ -1239,7 +1421,11 @@ export function InventoryPage() {
                             </td>
                             <td className="num tabular">
                               <strong style={{ fontSize: 13 }}>
-                                {formatCurrency(p.sellingPrice, sym)}
+                                {p.bundleUnit &&
+                                p.unitsPerBundle &&
+                                p.unitsPerBundle > 1
+                                  ? `${formatCurrency(p.bundlePrice ?? computePackRateFromUnit(p.sellingPrice, p.unitsPerBundle), sym)}/${p.bundleUnit}`
+                                  : formatCurrency(p.sellingPrice, sym)}
                               </strong>
                             </td>
                             <td className="num">
@@ -1342,7 +1528,11 @@ export function InventoryPage() {
                             <th>Prices</th>
                             <td className="tabular">
                               <strong>
-                                {formatCurrency(p.sellingPrice, sym)}
+                                {p.bundleUnit &&
+                                p.unitsPerBundle &&
+                                p.unitsPerBundle > 1
+                                  ? `${formatCurrency(p.bundlePrice ?? computePackRateFromUnit(p.sellingPrice, p.unitsPerBundle), sym)}/${p.bundleUnit}`
+                                  : formatCurrency(p.sellingPrice, sym)}
                               </strong>
                             </td>
                           </tr>
@@ -1467,7 +1657,11 @@ export function InventoryPage() {
                           Prices
                         </div>
                         <strong style={{ fontSize: 13.5 }}>
-                          {formatCurrency(p.sellingPrice, sym)}
+                          {p.bundleUnit &&
+                          p.unitsPerBundle &&
+                          p.unitsPerBundle > 1
+                            ? `${formatCurrency(p.bundlePrice ?? computePackRateFromUnit(p.sellingPrice, p.unitsPerBundle), sym)}/${p.bundleUnit}`
+                            : formatCurrency(p.sellingPrice, sym)}
                         </strong>
                       </div>
                       <div style={{ textAlign: 'center' }}>
@@ -1779,6 +1973,75 @@ export function InventoryPage() {
                   <div className="form-grid">
                     <div>
                       <label className="field-label">
+                        Bundle / Inner Pack (optional)
+                      </label>
+                      <select
+                        className="select"
+                        value={form.bundleUnit}
+                        onChange={(e) => {
+                          const nextBundle = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            bundleUnit: nextBundle,
+                            unitsPerBundle:
+                              nextBundle && !prev.unitsPerBundle
+                                ? '50'
+                                : !nextBundle
+                                  ? ''
+                                  : prev.unitsPerBundle,
+                            bundlePrice: !nextBundle ? '' : prev.bundlePrice,
+                          }));
+                        }}
+                      >
+                        {BUNDLE_UNIT_OPTIONS.map((u) => (
+                          <option key={u || 'none'} value={u}>
+                            {u || 'None (no middle bundle)'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">
+                        {form.unit} per {form.bundleUnit || 'Bundle'}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        disabled={!form.bundleUnit}
+                        className="input tabular"
+                        value={form.unitsPerBundle}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const perBundle = Number(raw) || 0;
+                          const bundles = Number(form.bundlesPerPackDraft) || 0;
+                          const nextPackUnits =
+                            perBundle > 1 && bundles > 0
+                              ? String(roundMoney(bundles * perBundle))
+                              : form.unitsPerPack;
+                          setForm((prev) => ({
+                            ...prev,
+                            unitsPerBundle: raw,
+                            unitsPerPack: form.packUnit ? nextPackUnits : prev.unitsPerPack,
+                            sellingPrice:
+                              perBundle > 1 && prev.bundlePrice.trim() !== ''
+                                ? String(
+                                    computeUnitRateFromPack(
+                                      Number(prev.bundlePrice) || 0,
+                                      perBundle,
+                                    ),
+                                  )
+                                : prev.sellingPrice,
+                          }));
+                        }}
+                        placeholder="e.g. 50"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-grid">
+                    <div>
+                      <label className="field-label">
                         Bulk Pack (Bori / Peti / Box)
                       </label>
                       <select
@@ -1786,23 +2049,39 @@ export function InventoryPage() {
                         value={form.packUnit}
                         onChange={(e) => {
                           const nextPack = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            packUnit: nextPack,
-                            unitsPerPack:
-                              nextPack && !prev.unitsPerPack
-                                ? '20'
-                                : !nextPack
-                                  ? ''
-                                  : prev.unitsPerPack,
-                          }));
-                          if (nextPack && !form.unitsPerPack) {
-                            handleUnitsPerPackChange('20');
-                          } else if (!nextPack) {
-                            setPackRateDraft({
-                              cost: '',
-                              retail: '',
-                            });
+                          const perBundle = Number(form.unitsPerBundle) || 0;
+                          const hasBundle =
+                            Boolean(form.bundleUnit) && perBundle > 1;
+                          if (!nextPack) {
+                            setForm((prev) => ({
+                              ...prev,
+                              packUnit: '',
+                              unitsPerPack: '',
+                              bundlesPerPackDraft: '',
+                            }));
+                            setPackRateDraft({ cost: '', retail: '' });
+                            return;
+                          }
+                          if (hasBundle) {
+                            const nextBundles = form.bundlesPerPackDraft || '40';
+                            const nextUnits = String(
+                              roundMoney((Number(nextBundles) || 0) * perBundle),
+                            );
+                            setForm((prev) => ({
+                              ...prev,
+                              packUnit: nextPack,
+                              bundlesPerPackDraft: nextBundles,
+                              unitsPerPack: nextUnits,
+                            }));
+                            handleUnitsPerPackChange(nextUnits, nextBundles);
+                          } else {
+                            const nextUnits = form.unitsPerPack || '20';
+                            setForm((prev) => ({
+                              ...prev,
+                              packUnit: nextPack,
+                              unitsPerPack: nextUnits,
+                            }));
+                            handleUnitsPerPackChange(nextUnits);
                           }
                         }}
                       >
@@ -1813,21 +2092,43 @@ export function InventoryPage() {
                         ))}
                       </select>
                     </div>
-                    <div>
-                      <label className="field-label">
-                        {form.unit} per {form.packUnit || 'Bori / Peti'}
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        step="any"
-                        disabled={!form.packUnit}
-                        className="input tabular"
-                        value={form.unitsPerPack}
-                        onChange={(e) => handleUnitsPerPackChange(e.target.value)}
-                        placeholder="e.g. 20 or 25"
-                      />
-                    </div>
+                    {form.bundleUnit && Number(form.unitsPerBundle) > 1 ? (
+                      <div>
+                        <label className="field-label">
+                          {form.bundleUnit} per {form.packUnit || 'Peti / Bori'}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          disabled={!form.packUnit}
+                          className="input tabular"
+                          value={form.bundlesPerPackDraft}
+                          onChange={(e) =>
+                            handleBundlesPerPackChange(e.target.value)
+                          }
+                          placeholder="e.g. 40"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="field-label">
+                          {form.unit} per {form.packUnit || 'Bori / Peti'}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          disabled={!form.packUnit}
+                          className="input tabular"
+                          value={form.unitsPerPack}
+                          onChange={(e) =>
+                            handleUnitsPerPackChange(e.target.value)
+                          }
+                          placeholder="e.g. 20 or 25"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {form.packUnit && Number(form.unitsPerPack) > 1 && (
@@ -1849,10 +2150,16 @@ export function InventoryPage() {
                           }}
                         >
                           Quick {form.packUnit.toUpperCase()} Rate Calculator (1{' '}
-                          {form.packUnit} = {form.unitsPerPack} {form.unit})
+                          {form.packUnit} ={' '}
+                          {form.bundleUnit && Number(form.unitsPerBundle) > 1
+                            ? `${roundMoney(Number(form.unitsPerPack) / Number(form.unitsPerBundle))} ${form.bundleUnit} × ${form.unitsPerBundle} ${form.unit} = ${form.unitsPerPack} ${form.unit}`
+                            : `${form.unitsPerPack} ${form.unit}`}
+                          )
                         </span>
                         <span style={{ fontSize: 11, color: 'var(--primary-ink)' }}>
-                          Auto-calculates per-{form.unit} price below
+                          {form.bundleUnit && Number(form.unitsPerBundle) > 1 && form.costPrice
+                            ? `Cost/${form.bundleUnit}: ${formatCurrency(computePackRateFromUnit(Number(form.costPrice) || 0, Number(form.unitsPerBundle)), sym)}`
+                            : `Auto-calculates per-${form.unit} price below`}
                         </span>
                       </div>
                       <div
@@ -1879,7 +2186,7 @@ export function InventoryPage() {
                             onChange={(e) =>
                               handlePackRateChange('cost', e.target.value)
                             }
-                            placeholder="e.g. 1200"
+                            placeholder="e.g. 900"
                           />
                         </div>
                         <div>
@@ -1898,39 +2205,97 @@ export function InventoryPage() {
                             onChange={(e) =>
                               handlePackRateChange('retail', e.target.value)
                             }
-                            placeholder="e.g. 1400"
+                            placeholder="e.g. 1000"
                           />
                         </div>
                       </div>
                     </div>
                   )}
 
-                  <div className="form-grid">
-                    <div>
-                      <label className="field-label">
-                        Cost Price / {form.unit} ({sym})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        className="input tabular"
-                        value={form.costPrice}
-                        onChange={(e) =>
-                          handleUnitPriceChange('costPrice', e.target.value)
-                        }
-                        placeholder="0"
-                      />
+                  {form.bundleUnit && Number(form.unitsPerBundle) > 1 && (
+                    <div className="form-grid">
+                      <div>
+                        <label className="field-label">
+                          Cost Price / {form.unit} ({sym})
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          className="input tabular"
+                          value={form.costPrice}
+                          onChange={(e) =>
+                            handleUnitPriceChange('costPrice', e.target.value)
+                          }
+                          placeholder="0"
+                        />
+                      </div>
+                      <div>
+                        <label className="field-label">
+                          Retail Price / {form.bundleUnit} ({sym}) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          required
+                          className="input tabular"
+                          value={form.bundlePrice}
+                          onChange={(e) =>
+                            handleBundlePriceChange(e.target.value)
+                          }
+                          placeholder="e.g. 25"
+                        />
+                      </div>
                     </div>
+                  )}
+
+                  {!(form.bundleUnit && Number(form.unitsPerBundle) > 1) ? (
+                    <div className="form-grid">
+                      <div>
+                        <label className="field-label">
+                          Cost Price / {form.unit} ({sym})
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          className="input tabular"
+                          value={form.costPrice}
+                          onChange={(e) =>
+                            handleUnitPriceChange('costPrice', e.target.value)
+                          }
+                          placeholder="0"
+                        />
+                      </div>
+                      <div>
+                        <label className="field-label">
+                          Retail Price / {form.unit} ({sym}) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          required
+                          className="input tabular"
+                          value={form.sellingPrice}
+                          onChange={(e) =>
+                            handleUnitPriceChange('sellingPrice', e.target.value)
+                          }
+                          placeholder="0"
+                        />
+                      </div>
+                    </div>
+                  ) : (
                     <div>
                       <label className="field-label">
-                        Retail Price / {form.unit} ({sym}) *
+                        Retail Price / {form.unit} ({sym}) — auto from{' '}
+                        {form.bundleUnit}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
-                        required
                         className="input tabular"
                         value={form.sellingPrice}
                         onChange={(e) =>
@@ -1939,14 +2304,25 @@ export function InventoryPage() {
                         placeholder="0"
                       />
                     </div>
-                  </div>
+                  )}
 
                   {(() => {
+                    const perBundle = Number(form.unitsPerBundle) || 0;
+                    const hasBundle =
+                      Boolean(form.bundleUnit) && perBundle > 1;
                     const perPack = Number(form.unitsPerPack) || 0;
                     const hasPack = Boolean(form.packUnit) && perPack > 1;
                     const cost = Number(form.costPrice) || 0;
                     const retail = Number(form.sellingPrice) || 0;
-                    const rInfo = computeProfitMargin(cost, retail);
+                    const bundleCost = hasBundle
+                      ? computePackRateFromUnit(cost, perBundle)
+                      : cost;
+                    const bundleRetail = hasBundle
+                      ? form.bundlePrice.trim() !== ''
+                        ? Number(form.bundlePrice) || 0
+                        : computePackRateFromUnit(retail, perBundle)
+                      : retail;
+                    const rInfo = computeProfitMargin(bundleCost, bundleRetail);
 
                     const packCost = hasPack
                       ? computePackRateFromUnit(cost, perPack)
@@ -1977,7 +2353,7 @@ export function InventoryPage() {
                             }
                             placeholder={
                               hasPack
-                                ? `Rate per 1 ${form.packUnit} (${perPack} ${form.unit})`
+                                ? `Rate per 1 ${form.packUnit} (e.g. 940)`
                                 : 'Leave blank if none'
                             }
                           />
@@ -1986,7 +2362,8 @@ export function InventoryPage() {
                         <div className="inv-profit-compare tabular">
                           <div className="inv-profit-col">
                             <span className="inv-more-label">
-                              Retail (+ / -) % (Per {form.unit})
+                              Retail (+ / -) % (Per{' '}
+                              {hasBundle ? form.bundleUnit : form.unit})
                             </span>
                             <div style={{ marginTop: 2 }}>
                               <span
@@ -2195,35 +2572,60 @@ export function InventoryPage() {
                   ? ` (${formatPackBreakdown(restockTarget)})`
                   : ''}
               </p>
-              {restockTarget.packUnit &&
+              {((restockTarget.packUnit &&
                 restockTarget.unitsPerPack &&
-                restockTarget.unitsPerPack > 1 && (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${!restockByPack ? 'btn-primary' : ''
+                restockTarget.unitsPerPack > 1) ||
+                (restockTarget.bundleUnit &&
+                  restockTarget.unitsPerBundle &&
+                  restockTarget.unitsPerBundle > 1)) && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${
+                      restockMode === 'unit' ? 'btn-primary' : ''
+                    }`}
+                    onClick={() => setRestockMode('unit')}
+                  >
+                    In {restockTarget.unit}
+                  </button>
+                  {restockTarget.bundleUnit &&
+                    restockTarget.unitsPerBundle &&
+                    restockTarget.unitsPerBundle > 1 && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${
+                          restockMode === 'bundle' ? 'btn-primary' : ''
                         }`}
-                      onClick={() => setRestockByPack(false)}
-                    >
-                      In {restockTarget.unit}
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${restockByPack ? 'btn-primary' : ''
+                        onClick={() => setRestockMode('bundle')}
+                      >
+                        In {restockTarget.bundleUnit} (×
+                        {restockTarget.unitsPerBundle} {restockTarget.unit})
+                      </button>
+                    )}
+                  {restockTarget.packUnit &&
+                    restockTarget.unitsPerPack &&
+                    restockTarget.unitsPerPack > 1 && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${
+                          restockMode === 'pack' ? 'btn-primary' : ''
                         }`}
-                      onClick={() => setRestockByPack(true)}
-                    >
-                      In {restockTarget.packUnit} (×{restockTarget.unitsPerPack}{' '}
-                      {restockTarget.unit})
-                    </button>
-                  </div>
-                )}
+                        onClick={() => setRestockMode('pack')}
+                      >
+                        In {restockTarget.packUnit} (×
+                        {restockTarget.unitsPerPack} {restockTarget.unit})
+                      </button>
+                    )}
+                </div>
+              )}
               <div>
                 <label className="field-label">
                   Add Quantity (
-                  {restockByPack && restockTarget.packUnit
+                  {restockMode === 'pack' && restockTarget.packUnit
                     ? restockTarget.packUnit
-                    : restockTarget.unit}
+                    : restockMode === 'bundle' && restockTarget.bundleUnit
+                      ? restockTarget.bundleUnit
+                      : restockTarget.unit}
                   )
                 </label>
                 <input
@@ -2236,7 +2638,7 @@ export function InventoryPage() {
                   onChange={(e) => setRestockQty(e.target.value)}
                 />
               </div>
-              {restockByPack &&
+              {restockMode === 'pack' &&
                 restockTarget.packUnit &&
                 restockTarget.unitsPerPack &&
                 restockTarget.unitsPerPack > 1 && (
@@ -2245,6 +2647,21 @@ export function InventoryPage() {
                     <strong>
                       {roundMoney(
                         (Number(restockQty) || 0) * restockTarget.unitsPerPack,
+                      )}{' '}
+                      {restockTarget.unit}
+                    </strong>{' '}
+                    to stock.
+                  </div>
+                )}
+              {restockMode === 'bundle' &&
+                restockTarget.bundleUnit &&
+                restockTarget.unitsPerBundle &&
+                restockTarget.unitsPerBundle > 1 && (
+                  <div style={{ fontSize: 12, color: 'var(--primary-ink)' }}>
+                    Adds{' '}
+                    <strong>
+                      {roundMoney(
+                        (Number(restockQty) || 0) * restockTarget.unitsPerBundle,
                       )}{' '}
                       {restockTarget.unit}
                     </strong>{' '}

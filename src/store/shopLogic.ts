@@ -357,6 +357,7 @@ export interface CartLineInput {
   qty: number;
   unitPrice?: number;
   sellByPack?: boolean;
+  sellUnit?: 'unit' | 'bundle' | 'pack';
   priceTier?: 'retail' | 'wholesale';
 }
 
@@ -557,9 +558,38 @@ export function sanitizeProductInput(
   if (!input.name || !input.name.trim()) {
     throw new Error('Product name is required.');
   }
+  const cleanBundleUnit = (input.bundleUnit ?? '').trim();
+  const rawUnitsPerBundle = Number(input.unitsPerBundle) || 0;
+  const hasBundle = Boolean(cleanBundleUnit) && rawUnitsPerBundle > 1;
+  const rawBundlePrice = input.bundlePrice;
+  const hasBundlePrice =
+    hasBundle &&
+    rawBundlePrice !== undefined &&
+    rawBundlePrice !== null &&
+    String(rawBundlePrice).trim() !== '' &&
+    Number.isFinite(Number(rawBundlePrice)) &&
+    Number(rawBundlePrice) >= 0;
+  const bundlePrice = hasBundlePrice
+    ? Math.max(0, roundMoney(Number(rawBundlePrice)))
+    : undefined;
+
   const cleanPackUnit = (input.packUnit ?? '').trim();
   const rawUnitsPerPack = Number(input.unitsPerPack) || 0;
   const hasPack = Boolean(cleanPackUnit) && rawUnitsPerPack > 1;
+  if (hasBundle && hasPack && rawUnitsPerPack < rawUnitsPerBundle) {
+    throw new Error(
+      `Units per ${cleanPackUnit} (${rawUnitsPerPack}) cannot be less than units per ${cleanBundleUnit} (${rawUnitsPerBundle}).`,
+    );
+  }
+
+  const rawSelling = Number(input.sellingPrice);
+  const sellingPrice =
+    Number.isFinite(rawSelling) && rawSelling > 0
+      ? roundMoney(rawSelling)
+      : bundlePrice !== undefined && hasBundle
+        ? computeUnitRateFromPack(bundlePrice, rawUnitsPerBundle)
+        : 0;
+
   const rawWholesale = input.wholesalePrice;
   const hasWholesale =
     rawWholesale !== undefined &&
@@ -600,10 +630,13 @@ export function sanitizeProductInput(
     category: (input.category ?? '').trim() || 'General',
     subCategory: cleanSubCategory || undefined,
     unit: (input.unit ?? '').trim() || 'pcs',
+    bundleUnit: hasBundle ? cleanBundleUnit : undefined,
+    unitsPerBundle: hasBundle ? roundMoney(rawUnitsPerBundle) : undefined,
+    bundlePrice,
     packUnit: hasPack ? cleanPackUnit : undefined,
     unitsPerPack: hasPack ? roundMoney(rawUnitsPerPack) : undefined,
     costPrice: Math.max(0, roundMoney(Number(input.costPrice) || 0)),
-    sellingPrice: Math.max(0, roundMoney(Number(input.sellingPrice) || 0)),
+    sellingPrice,
     wholesalePrice,
     wholesalePackPrice,
     stock: roundMoney(Number(input.stock) || 0),
@@ -618,21 +651,42 @@ export function sanitizeProductInput(
 }
 
 export function formatPackBreakdown(product: Product): string {
-  if (
-    !product.packUnit ||
-    !product.unitsPerPack ||
-    product.unitsPerPack <= 1 ||
-    product.stock <= 0
-  ) {
-    return '';
+  if (product.stock <= 0) return '';
+  const hasPack =
+    Boolean(product.packUnit) &&
+    typeof product.unitsPerPack === 'number' &&
+    product.unitsPerPack > 1;
+  const hasBundle =
+    Boolean(product.bundleUnit) &&
+    typeof product.unitsPerBundle === 'number' &&
+    product.unitsPerBundle > 1;
+
+  if (!hasPack && !hasBundle) return '';
+
+  let remaining = product.stock;
+  const parts: string[] = [];
+
+  if (hasPack) {
+    const fullPacks = Math.floor(remaining / product.unitsPerPack!);
+    if (fullPacks > 0) {
+      parts.push(`${fullPacks} ${product.packUnit}`);
+      remaining = roundMoney(remaining - fullPacks * product.unitsPerPack!);
+    }
   }
-  const fullPacks = Math.floor(product.stock / product.unitsPerPack);
-  const remainder = roundMoney(product.stock - fullPacks * product.unitsPerPack);
-  if (fullPacks === 0) return '';
-  if (remainder === 0) {
-    return `${fullPacks} ${product.packUnit}`;
+
+  if (hasBundle && remaining >= product.unitsPerBundle!) {
+    const fullBundles = Math.floor(remaining / product.unitsPerBundle!);
+    if (fullBundles > 0) {
+      parts.push(`${fullBundles} ${product.bundleUnit}`);
+      remaining = roundMoney(remaining - fullBundles * product.unitsPerBundle!);
+    }
   }
-  return `${fullPacks} ${product.packUnit} + ${remainder} ${product.unit}`;
+
+  if (parts.length === 0) return '';
+  if (remaining > 0) {
+    parts.push(`${remaining} ${product.unit}`);
+  }
+  return parts.join(' + ');
 }
 
 export function buildInvoiceItemFromLine(
@@ -643,22 +697,64 @@ export function buildInvoiceItemFromLine(
     throw new Error(`Invalid quantity for ${product.name}.`);
   }
   const hasPack =
-    Boolean(line.sellByPack) &&
     Boolean(product.packUnit) &&
     typeof product.unitsPerPack === 'number' &&
     product.unitsPerPack > 1;
-  const multiplier = hasPack ? product.unitsPerPack! : 1;
-  const unit = hasPack ? product.packUnit! : product.unit;
+  const hasBundle =
+    Boolean(product.bundleUnit) &&
+    typeof product.unitsPerBundle === 'number' &&
+    product.unitsPerBundle > 1;
+
+  const requestedMode = line.sellUnit ?? (line.sellByPack ? 'pack' : 'unit');
+  const sellMode =
+    requestedMode === 'pack' && hasPack
+      ? 'pack'
+      : requestedMode === 'bundle' && hasBundle
+        ? 'bundle'
+        : 'unit';
+
+  const multiplier =
+    sellMode === 'pack'
+      ? product.unitsPerPack!
+      : sellMode === 'bundle'
+        ? product.unitsPerBundle!
+        : 1;
+  const unit =
+    sellMode === 'pack'
+      ? product.packUnit!
+      : sellMode === 'bundle'
+        ? product.bundleUnit!
+        : product.unit;
+
   const baseUnitPrice =
     line.priceTier === 'wholesale' && product.wholesalePrice !== undefined
       ? product.wholesalePrice
       : product.sellingPrice;
-  const defaultUnitPrice =
-    hasPack &&
-    line.priceTier === 'wholesale' &&
-    product.wholesalePackPrice !== undefined
-      ? roundMoney(product.wholesalePackPrice)
-      : roundMoney(baseUnitPrice * multiplier);
+
+  let defaultUnitPrice = roundMoney(baseUnitPrice * multiplier);
+  if (sellMode === 'pack') {
+    if (
+      line.priceTier === 'wholesale' &&
+      product.wholesalePackPrice !== undefined
+    ) {
+      defaultUnitPrice = roundMoney(product.wholesalePackPrice);
+    } else if (
+      line.priceTier !== 'wholesale' &&
+      hasBundle &&
+      product.bundlePrice !== undefined
+    ) {
+      defaultUnitPrice = roundMoney(
+        (product.unitsPerPack! / product.unitsPerBundle!) * product.bundlePrice,
+      );
+    }
+  } else if (sellMode === 'bundle') {
+    if (
+      line.priceTier !== 'wholesale' &&
+      product.bundlePrice !== undefined
+    ) {
+      defaultUnitPrice = roundMoney(product.bundlePrice);
+    }
+  }
   const unitPrice =
     line.unitPrice !== undefined && Number.isFinite(line.unitPrice)
       ? Math.max(0, roundMoney(line.unitPrice))

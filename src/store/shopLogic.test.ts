@@ -515,4 +515,89 @@ describe('shopLogic', () => {
       label: '0% (Out)',
     });
   });
+
+  it('handles 3-tier packaging (1 peti = 40 bundles x 50 pcs = 2000 pcs) in stock and billing', () => {
+    // Bru Glass: 1 peti = 2000 pcs (40 bundles x 50 pcs), buy peti = 900 (0.45/pcs), sell bundle = 25 (0.50/pcs), WS peti = 940
+    const bru = sanitizeProductInput({
+      name: 'Bru Glass',
+      sku: 'BRU-1',
+      category: 'Beverages',
+      unit: 'pcs',
+      bundleUnit: 'bundle',
+      unitsPerBundle: 50,
+      bundlePrice: 25,
+      packUnit: 'peti',
+      unitsPerPack: 2000,
+      costPrice: computeUnitRateFromPack(900, 2000),
+      sellingPrice: 0, // auto-derived from 25 / 50 = 0.50
+      wholesalePackPrice: 940,
+      stock: 2000,
+      lowStockThreshold: 200,
+    });
+
+    expect(bru.sellingPrice).toBe(0.5);
+    expect(bru.costPrice).toBe(0.45);
+    expect(bru.bundlePrice).toBe(25);
+    expect(bru.wholesalePackPrice).toBe(940);
+    expect(formatPackBreakdown(bru)).toBe('1 peti');
+    expect(formatPackBreakdown({ ...bru, stock: 2075 })).toBe(
+      '1 peti + 1 bundle + 25 pcs',
+    );
+    expect(formatPackBreakdown({ ...bru, stock: 150 })).toBe('3 bundle');
+
+    // Retail profit on 1 bundle (25 vs 22.50 cost) = +11.11%
+    const bundleCost = computePackRateFromUnit(bru.costPrice, 50);
+    expect(bundleCost).toBe(22.5);
+    expect(computeProfitMargin(bundleCost, bru.bundlePrice!).percent).toBe(
+      11.11,
+    );
+    // Wholesale profit on 1 peti (940 vs 900 cost) = +4.44%
+    expect(
+      computeProfitMargin(computePackRateFromUnit(bru.costPrice, 2000), 940)
+        .percent,
+    ).toBe(4.44);
+
+    // Sell 1 bundle -> ₹25, deducts 50 pcs
+    const state1 = createEmptyState();
+    state1.products.push(bru);
+    const { state: afterBundle, invoice: bundleInv } =
+      createInvoiceAndUpdateState(state1, {
+        items: [{ productId: bru.id, qty: 1, sellUnit: 'bundle' }],
+        discount: 0,
+        taxPercent: 0,
+        amountPaid: 25,
+        paymentMode: 'Cash',
+      });
+    expect(bundleInv.items[0].unit).toBe('bundle');
+    expect(bundleInv.items[0].unitPrice).toBe(25);
+    expect(bundleInv.items[0].stockQty).toBe(50);
+    expect(afterBundle.products[0].stock).toBe(1950);
+    expect(formatPackBreakdown(afterBundle.products[0])).toBe('39 bundle');
+
+    // Sell 1 peti wholesale -> ₹940, deducts 2000 pcs
+    const state2 = createEmptyState();
+    state2.products.push(bru);
+    const { state: afterPeti, invoice: petiInv } = createInvoiceAndUpdateState(
+      state2,
+      {
+        items: [
+          {
+            productId: bru.id,
+            qty: 1,
+            sellUnit: 'pack',
+            priceTier: 'wholesale',
+          },
+        ],
+        discount: 0,
+        taxPercent: 0,
+        amountPaid: 940,
+        paymentMode: 'Cash',
+      },
+    );
+    expect(petiInv.items[0].unit).toBe('peti');
+    expect(petiInv.items[0].unitPrice).toBe(940);
+    expect(petiInv.items[0].stockQty).toBe(2000);
+    expect(petiInv.total).toBe(940);
+    expect(afterPeti.products[0].stock).toBe(0);
+  });
 });

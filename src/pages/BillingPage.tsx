@@ -24,13 +24,16 @@ interface CartRow {
   productId: string;
   name: string;
   unit: string;
+  bundleUnit?: string;
+  unitsPerBundle?: number;
+  bundlePrice?: number;
   packUnit?: string;
   unitsPerPack?: number;
   retailPrice: number;
   wholesalePrice?: number;
   wholesalePackPrice?: number;
   priceTier: 'retail' | 'wholesale';
-  sellByPack: boolean;
+  sellUnit: 'unit' | 'bundle' | 'pack';
   qty: number;
   unitPrice: number;
   stock: number;
@@ -134,13 +137,16 @@ export function BillingPage() {
           productId: product.id,
           name: product.name,
           unit: product.unit,
+          bundleUnit: product.bundleUnit,
+          unitsPerBundle: product.unitsPerBundle,
+          bundlePrice: product.bundlePrice,
           packUnit: product.packUnit,
           unitsPerPack: product.unitsPerPack,
           retailPrice: product.sellingPrice,
           wholesalePrice: product.wholesalePrice,
           wholesalePackPrice: product.wholesalePackPrice,
           priceTier: 'retail',
-          sellByPack: false,
+          sellUnit: 'unit',
           qty: 1,
           unitPrice: product.sellingPrice,
           stock: product.stock,
@@ -180,30 +186,59 @@ export function BillingPage() {
     );
   };
 
-  const toggleCartSellByPack = (productId: string, sellByPack: boolean) => {
+  const computeCartRowUnitPrice = (
+    r: CartRow,
+    sellUnit: 'unit' | 'bundle' | 'pack',
+    priceTier: 'retail' | 'wholesale',
+  ): number => {
+    const hasPack =
+      Boolean(r.packUnit) &&
+      typeof r.unitsPerPack === 'number' &&
+      r.unitsPerPack > 1;
+    const hasBundle =
+      Boolean(r.bundleUnit) &&
+      typeof r.unitsPerBundle === 'number' &&
+      r.unitsPerBundle > 1;
+    const mult =
+      sellUnit === 'pack' && hasPack
+        ? r.unitsPerPack!
+        : sellUnit === 'bundle' && hasBundle
+          ? r.unitsPerBundle!
+          : 1;
+    const tierBase =
+      priceTier === 'wholesale' && r.wholesalePrice !== undefined
+        ? r.wholesalePrice
+        : r.retailPrice;
+    if (sellUnit === 'pack' && hasPack) {
+      if (priceTier === 'wholesale' && r.wholesalePackPrice !== undefined) {
+        return roundMoney(r.wholesalePackPrice);
+      }
+      if (priceTier !== 'wholesale' && hasBundle && r.bundlePrice !== undefined) {
+        return roundMoney((r.unitsPerPack! / r.unitsPerBundle!) * r.bundlePrice);
+      }
+    }
+    if (
+      sellUnit === 'bundle' &&
+      hasBundle &&
+      priceTier !== 'wholesale' &&
+      r.bundlePrice !== undefined
+    ) {
+      return roundMoney(r.bundlePrice);
+    }
+    return roundMoney(tierBase * mult);
+  };
+
+  const changeCartSellUnit = (
+    productId: string,
+    sellUnit: 'unit' | 'bundle' | 'pack',
+  ) => {
     setCart((prev) =>
       prev.map((r) => {
         if (r.productId !== productId) return r;
-        const mult =
-          sellByPack && r.unitsPerPack && r.unitsPerPack > 1
-            ? r.unitsPerPack
-            : 1;
-        const tierBase =
-          r.priceTier === 'wholesale' && r.wholesalePrice !== undefined
-            ? r.wholesalePrice
-            : r.retailPrice;
-        const nextUnitPrice =
-          sellByPack &&
-          r.unitsPerPack &&
-          r.unitsPerPack > 1 &&
-          r.priceTier === 'wholesale' &&
-          r.wholesalePackPrice !== undefined
-            ? roundMoney(r.wholesalePackPrice)
-            : roundMoney(tierBase * mult);
         return {
           ...r,
-          sellByPack,
-          unitPrice: nextUnitPrice,
+          sellUnit,
+          unitPrice: computeCartRowUnitPrice(r, sellUnit, r.priceTier),
         };
       }),
     );
@@ -216,26 +251,10 @@ export function BillingPage() {
     setCart((prev) =>
       prev.map((r) => {
         if (r.productId !== productId) return r;
-        const mult =
-          r.sellByPack && r.unitsPerPack && r.unitsPerPack > 1
-            ? r.unitsPerPack
-            : 1;
-        const tierBase =
-          priceTier === 'wholesale' && r.wholesalePrice !== undefined
-            ? r.wholesalePrice
-            : r.retailPrice;
-        const nextUnitPrice =
-          r.sellByPack &&
-          r.unitsPerPack &&
-          r.unitsPerPack > 1 &&
-          priceTier === 'wholesale' &&
-          r.wholesalePackPrice !== undefined
-            ? roundMoney(r.wholesalePackPrice)
-            : roundMoney(tierBase * mult);
         return {
           ...r,
           priceTier,
-          unitPrice: nextUnitPrice,
+          unitPrice: computeCartRowUnitPrice(r, r.sellUnit, priceTier),
         };
       }),
     );
@@ -249,7 +268,8 @@ export function BillingPage() {
           productId: c.productId,
           qty: c.qty,
           unitPrice: c.unitPrice,
-          sellByPack: c.sellByPack,
+          sellUnit: c.sellUnit,
+          sellByPack: c.sellUnit === 'pack',
           priceTier: c.priceTier,
         })),
         customerId: customerId || undefined,
@@ -546,6 +566,9 @@ export function BillingPage() {
                       {((row.packUnit &&
                         row.unitsPerPack &&
                         row.unitsPerPack > 1) ||
+                        (row.bundleUnit &&
+                          row.unitsPerBundle &&
+                          row.unitsPerBundle > 1) ||
                         row.wholesalePrice !== undefined) && (
                         <div
                           style={{
@@ -554,35 +577,58 @@ export function BillingPage() {
                             flexWrap: 'wrap',
                           }}
                         >
+                          {((row.packUnit &&
+                            row.unitsPerPack &&
+                            row.unitsPerPack > 1) ||
+                            (row.bundleUnit &&
+                              row.unitsPerBundle &&
+                              row.unitsPerBundle > 1)) && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${
+                                row.sellUnit === 'unit' ? 'btn-primary' : ''
+                              }`}
+                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              onClick={() =>
+                                changeCartSellUnit(row.productId, 'unit')
+                              }
+                            >
+                              {row.unit}
+                            </button>
+                          )}
+                          {row.bundleUnit &&
+                            row.unitsPerBundle &&
+                            row.unitsPerBundle > 1 && (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  row.sellUnit === 'bundle'
+                                    ? 'btn-primary'
+                                    : ''
+                                }`}
+                                style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                onClick={() =>
+                                  changeCartSellUnit(row.productId, 'bundle')
+                                }
+                              >
+                                {row.bundleUnit} (×{row.unitsPerBundle})
+                              </button>
+                            )}
                           {row.packUnit &&
                             row.unitsPerPack &&
                             row.unitsPerPack > 1 && (
-                              <>
-                                <button
-                                  type="button"
-                                  className={`btn btn-sm ${
-                                    !row.sellByPack ? 'btn-primary' : ''
-                                  }`}
-                                  style={{ padding: '2px 8px', fontSize: 11.5 }}
-                                  onClick={() =>
-                                    toggleCartSellByPack(row.productId, false)
-                                  }
-                                >
-                                  {row.unit}
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`btn btn-sm ${
-                                    row.sellByPack ? 'btn-primary' : ''
-                                  }`}
-                                  style={{ padding: '2px 8px', fontSize: 11.5 }}
-                                  onClick={() =>
-                                    toggleCartSellByPack(row.productId, true)
-                                  }
-                                >
-                                  {row.packUnit} (×{row.unitsPerPack})
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  row.sellUnit === 'pack' ? 'btn-primary' : ''
+                                }`}
+                                style={{ padding: '2px 8px', fontSize: 11.5 }}
+                                onClick={() =>
+                                  changeCartSellUnit(row.productId, 'pack')
+                                }
+                              >
+                                {row.packUnit} (×{row.unitsPerPack})
+                              </button>
                             )}
                           {row.wholesalePrice !== undefined && (
                             <>
@@ -700,16 +746,22 @@ export function BillingPage() {
 
                       {(() => {
                         const mult =
-                          row.sellByPack &&
+                          row.sellUnit === 'pack' &&
                           row.unitsPerPack &&
                           row.unitsPerPack > 1
                             ? row.unitsPerPack
-                            : 1;
+                            : row.sellUnit === 'bundle' &&
+                                row.unitsPerBundle &&
+                                row.unitsPerBundle > 1
+                              ? row.unitsPerBundle
+                              : 1;
                         const neededBase = roundMoney(row.qty * mult);
                         const activeUnit =
-                          row.sellByPack && row.packUnit
+                          row.sellUnit === 'pack' && row.packUnit
                             ? row.packUnit
-                            : row.unit;
+                            : row.sellUnit === 'bundle' && row.bundleUnit
+                              ? row.bundleUnit
+                              : row.unit;
                         if (neededBase <= row.stock) return null;
                         return (
                           <div style={{ fontSize: 11.5, color: '#d97706' }}>

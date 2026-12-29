@@ -427,6 +427,18 @@ export class MongoShopStore implements ShopStore {
       unsetDoc.packUnit = 1;
       unsetDoc.unitsPerPack = 1;
     }
+    if (!clean.bundleUnit) {
+      delete updateDoc.bundleUnit;
+      delete updateDoc.unitsPerBundle;
+      delete updateDoc.bundlePrice;
+      unsetDoc.bundleUnit = 1;
+      unsetDoc.unitsPerBundle = 1;
+      unsetDoc.bundlePrice = 1;
+    }
+    if (clean.bundlePrice === undefined) {
+      delete updateDoc.bundlePrice;
+      unsetDoc.bundlePrice = 1;
+    }
     if (clean.wholesalePrice === undefined) {
       delete updateDoc.wholesalePrice;
       unsetDoc.wholesalePrice = 1;

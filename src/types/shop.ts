@@ -20,6 +20,9 @@ export interface Product {
   category: string;
   subCategory?: string;
   unit: string;
+  bundleUnit?: string;
+  unitsPerBundle?: number;
+  bundlePrice?: number;
   packUnit?: string;
   unitsPerPack?: number;
   costPrice: number;
