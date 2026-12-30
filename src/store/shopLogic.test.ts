@@ -15,6 +15,7 @@ import {
   formatPackBreakdown,
   getCustomerBalance,
   getExpiryStatus,
+  getStockDivisionDisplay,
   getStockPackProgress,
   getTotalOutstandingDebt,
   parseAndValidateBackup,
@@ -712,5 +713,83 @@ describe('shopLogic', () => {
     const snacks = summary[2];
     expect(snacks.outCount).toBe(1);
     expect(snacks.retailValue).toBe(0);
+  });
+
+  it('shows 30/100 division and 100% stock analysis tracker for partial bori (1 bori = 100 pack, 30 pack in stock)', () => {
+    const spoon = sanitizeProductInput({
+      name: 'Spoon',
+      sku: 'SPN-1',
+      category: 'Cutlery',
+      unit: 'pack',
+      packUnit: 'bori',
+      unitsPerPack: 100,
+      costPrice: 10,
+      sellingPrice: 15,
+      stock: 30,
+      lowStockThreshold: 20,
+    });
+
+    expect(getStockPackProgress(spoon)).toEqual({
+      percent: 30,
+      isBelowOnePack: true,
+      label: '30% of 1 bori',
+    });
+
+    const div30 = getStockDivisionDisplay(spoon);
+    expect(div30).toEqual({
+      badgeText: '30/100 pack',
+      fraction: '30/100',
+      containerUnit: 'bori',
+      containerCapacity: 100,
+      percent: 30,
+      remainingToFull: 70,
+      summaryText: '30/100 pack (30% of 1 bori · 70 pack needed for 1 full bori)',
+    });
+
+    // 100/100 pack (1 full bori) -> 100%
+    expect(getStockDivisionDisplay({ ...spoon, stock: 100 })).toMatchObject({
+      badgeText: '100/100 pack',
+      percent: 100,
+      remainingToFull: 0,
+    });
+
+    // 130 pack -> 1 bori + 30/100 pack, 100%
+    expect(getStockDivisionDisplay({ ...spoon, stock: 130 })).toMatchObject({
+      badgeText: '1 bori + 30/100 pack',
+      fraction: '1 bori + 30/100',
+      percent: 100,
+    });
+
+    // 0 pack -> 0/100 pack, 0%
+    expect(getStockDivisionDisplay({ ...spoon, stock: 0 })).toMatchObject({
+      badgeText: '0/100 pack',
+      percent: 0,
+      remainingToFull: 100,
+    });
+
+    // Bundle-only product (20/50 pcs -> 40%)
+    const bundleItem = sanitizeProductInput({
+      name: 'Candy',
+      sku: 'CND-1',
+      category: 'Snacks',
+      unit: 'pcs',
+      bundleUnit: 'bundle',
+      unitsPerBundle: 50,
+      bundlePrice: 25,
+      costPrice: 0.4,
+      sellingPrice: 0.5,
+      stock: 20,
+      lowStockThreshold: 10,
+    });
+    expect(getStockPackProgress(bundleItem)).toEqual({
+      percent: 40,
+      isBelowOnePack: true,
+      label: '40% of 1 bundle',
+    });
+    expect(getStockDivisionDisplay(bundleItem)).toMatchObject({
+      badgeText: '20/50 pcs',
+      percent: 40,
+      remainingToFull: 30,
+    });
   });
 });

@@ -550,8 +550,96 @@ export interface StockBarInfo {
   label: string;
 }
 
+export interface StockDivisionDisplay {
+  badgeText: string;
+  fraction: string;
+  containerUnit: string;
+  containerCapacity: number;
+  percent: number;
+  remainingToFull: number;
+  summaryText: string;
+}
+
+export function getStockDivisionDisplay(
+  product: Product,
+): StockDivisionDisplay | null {
+  const unit = (product.unit || 'pcs').trim() || 'pcs';
+  const hasPack =
+    Boolean(product.packUnit) &&
+    typeof product.unitsPerPack === 'number' &&
+    product.unitsPerPack > 1;
+  const hasBundle =
+    Boolean(product.bundleUnit) &&
+    typeof product.unitsPerBundle === 'number' &&
+    product.unitsPerBundle > 1;
+
+  if (!hasPack && !hasBundle) return null;
+
+  const containerUnit = hasPack ? product.packUnit! : product.bundleUnit!;
+  const containerCapacity = hasPack
+    ? product.unitsPerPack!
+    : product.unitsPerBundle!;
+  const stock = Math.max(0, roundMoney(Number(product.stock) || 0));
+
+  if (stock <= 0) {
+    return {
+      badgeText: `0/${containerCapacity} ${unit}`,
+      fraction: `0/${containerCapacity}`,
+      containerUnit,
+      containerCapacity,
+      percent: 0,
+      remainingToFull: containerCapacity,
+      summaryText: `0/${containerCapacity} ${unit} (0% of 1 ${containerUnit})`,
+    };
+  }
+
+  if (stock < containerCapacity) {
+    const percent = Math.min(
+      99,
+      Math.max(1, Math.round((stock / containerCapacity) * 100)),
+    );
+    const remainingToFull = roundMoney(containerCapacity - stock);
+    return {
+      badgeText: `${stock}/${containerCapacity} ${unit}`,
+      fraction: `${stock}/${containerCapacity}`,
+      containerUnit,
+      containerCapacity,
+      percent,
+      remainingToFull,
+      summaryText: `${stock}/${containerCapacity} ${unit} (${percent}% of 1 ${containerUnit} · ${remainingToFull} ${unit} needed for 1 full ${containerUnit})`,
+    };
+  }
+
+  const fullContainers = Math.floor(stock / containerCapacity);
+  const rem = roundMoney(stock - fullContainers * containerCapacity);
+  const fraction =
+    rem > 0
+      ? `${fullContainers} ${containerUnit} + ${rem}/${containerCapacity}`
+      : `${stock}/${containerCapacity}`;
+  const badgeText =
+    rem > 0
+      ? `${fullContainers} ${containerUnit} + ${rem}/${containerCapacity} ${unit}`
+      : fullContainers === 1
+        ? `${stock}/${containerCapacity} ${unit}`
+        : `${stock} ${unit}`;
+  const summaryText =
+    rem > 0
+      ? `${fullContainers} ${containerUnit} + ${rem}/${containerCapacity} ${unit} (100% · ≥ 1 ${containerUnit})`
+      : `${fullContainers} ${containerUnit} (${stock}/${containerCapacity} ${unit} · 100%)`;
+
+  return {
+    badgeText,
+    fraction,
+    containerUnit,
+    containerCapacity,
+    percent: 100,
+    remainingToFull: 0,
+    summaryText,
+  };
+}
+
 /**
- * Computes stock progress bar against 1 full bulk pack (bori/peti/box) when configured,
+ * Computes stock progress bar against 1 full bulk pack (bori/peti/box) or bundle when configured,
  * or lowStockThreshold otherwise: >= 1 pack -> 100%, < 1 pack -> proportional fill (rest empty).
  */
 export function getStockPackProgress(product: Product): StockBarInfo {
@@ -579,6 +667,29 @@ export function getStockPackProgress(product: Product): StockBarInfo {
       percent,
       isBelowOnePack: true,
       label: `${percent}% of 1 ${product.packUnit}`,
+    };
+  }
+  const hasBundle =
+    Boolean(product.bundleUnit) &&
+    typeof product.unitsPerBundle === 'number' &&
+    product.unitsPerBundle > 1;
+  if (hasBundle) {
+    const target = product.unitsPerBundle!;
+    if (product.stock >= target) {
+      return {
+        percent: 100,
+        isBelowOnePack: false,
+        label: `100% (>= 1 ${product.bundleUnit})`,
+      };
+    }
+    const percent = Math.min(
+      99,
+      Math.max(1, Math.round((product.stock / target) * 100)),
+    );
+    return {
+      percent,
+      isBelowOnePack: true,
+      label: `${percent}% of 1 ${product.bundleUnit}`,
     };
   }
   const target =

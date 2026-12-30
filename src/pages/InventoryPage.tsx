@@ -38,6 +38,7 @@ import {
   formatPackBreakdown,
   getExpiryStatus,
   getProductRetailStockValue,
+  getStockDivisionDisplay,
   getStockPackProgress,
   roundMoney,
   sortProducts,
@@ -1723,6 +1724,7 @@ export function InventoryPage() {
             const expiryInfo = getExpiryStatus(p.expiryDate);
             const toneClass = getCategoryToneClass(p.category || 'General');
             const stockBar = getStockPackProgress(p);
+            const stockDiv = getStockDivisionDisplay(p);
             const isOut = p.stock <= 0;
             const isLow = !isOut && p.stock <= p.lowStockThreshold;
             return {
@@ -1734,6 +1736,7 @@ export function InventoryPage() {
               expiryInfo,
               toneClass,
               stockBar,
+              stockDiv,
               isOut,
               isLow,
             };
@@ -1743,17 +1746,19 @@ export function InventoryPage() {
             stockBar: StockBarInfo,
             isOut: boolean,
             fullWidth = false,
+            customLabel?: string,
           ) => {
             const fillColor = isOut
               ? 'var(--danger)'
               : stockBar.isBelowOnePack
                 ? 'var(--warning)'
                 : 'var(--success)';
+            const label = customLabel || stockBar.label;
             return (
               <div
                 className="inv-stock-meter-wrap"
                 style={fullWidth ? { width: '100%' } : undefined}
-                title={stockBar.label}
+                title={label}
               >
                 <div
                   className="inv-stock-meter"
@@ -1762,7 +1767,7 @@ export function InventoryPage() {
                   aria-valuenow={stockBar.percent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label={stockBar.label}
+                  aria-label={label}
                 >
                   <div
                     className="inv-stock-meter-fill"
@@ -2079,8 +2084,18 @@ export function InventoryPage() {
                       {d.packInfo ? ` (${d.packInfo})` : ''}
                     </div>
                   )}
+                  {d.stockDiv && (
+                    <div className="inv-inline-meta">
+                      Division: <strong>{d.stockDiv.summaryText}</strong>
+                    </div>
+                  )}
                   <div style={{ marginTop: 4 }}>
-                    {renderStockMeter(d.stockBar, d.isOut, true)}
+                    {renderStockMeter(
+                      d.stockBar,
+                      d.isOut,
+                      true,
+                      d.stockDiv?.summaryText,
+                    )}
                   </div>
                 </div>
 
@@ -2235,9 +2250,16 @@ export function InventoryPage() {
                                   {(d.isOut || d.isLow) && (
                                     <AlertTriangle size={11} />
                                   )}
-                                  {p.stock} {p.unit}
+                                  {d.stockDiv
+                                    ? d.stockDiv.badgeText
+                                    : `${p.stock} ${p.unit}`}
                                 </span>
-                                {renderStockMeter(d.stockBar, d.isOut)}
+                                {renderStockMeter(
+                                  d.stockBar,
+                                  d.isOut,
+                                  false,
+                                  d.stockDiv?.summaryText,
+                                )}
                               </div>
                             </td>
                             <td className="num tabular">
@@ -2301,7 +2323,9 @@ export function InventoryPage() {
                             }`}
                         >
                           {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
-                          {p.stock} {p.unit}
+                          {d.stockDiv
+                            ? d.stockDiv.badgeText
+                            : `${p.stock} ${p.unit}`}
                         </span>
                       </div>
 
@@ -2340,9 +2364,16 @@ export function InventoryPage() {
                                 }}
                               >
                                 <strong>
-                                  {p.stock} {p.unit}
+                                  {d.stockDiv
+                                    ? d.stockDiv.badgeText
+                                    : `${p.stock} ${p.unit}`}
                                 </strong>
-                                {renderStockMeter(d.stockBar, d.isOut)}
+                                {renderStockMeter(
+                                  d.stockBar,
+                                  d.isOut,
+                                  false,
+                                  d.stockDiv?.summaryText,
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -2433,7 +2464,9 @@ export function InventoryPage() {
                           }`}
                       >
                         {(d.isOut || d.isLow) && <AlertTriangle size={11} />}
-                        {p.stock} {p.unit}
+                        {d.stockDiv
+                          ? d.stockDiv.badgeText
+                          : `${p.stock} ${p.unit}`}
                       </span>
                     </div>
 
@@ -2462,10 +2495,17 @@ export function InventoryPage() {
                           Stock
                         </div>
                         <strong style={{ fontSize: 13.5 }}>
-                          {p.stock} {p.unit}
+                          {d.stockDiv
+                            ? d.stockDiv.badgeText
+                            : `${p.stock} ${p.unit}`}
                         </strong>
                         <div style={{ marginTop: 3, display: 'flex', justifyContent: 'center' }}>
-                          {renderStockMeter(d.stockBar, d.isOut)}
+                          {renderStockMeter(
+                            d.stockBar,
+                            d.isOut,
+                            false,
+                            d.stockDiv?.summaryText,
+                          )}
                         </div>
                       </div>
                       <div style={{ textAlign: 'right' }}>
@@ -3049,25 +3089,98 @@ export function InventoryPage() {
                           </div>
                         </div>
 
-                        {perPack > 1 && (
-                          <div
-                            className="tabular"
-                            style={{
-                              padding: '7px 10px',
-                              borderRadius: 7,
-                              background: 'var(--surface)',
-                              border: '1px solid var(--border)',
-                              fontSize: 12.5,
-                              fontWeight: 700,
-                              color: 'var(--primary-ink)',
-                            }}
-                          >
-                            Total Division:{' '}
-                            {stockNum > 0
-                              ? `${packCount} ${form.packUnit} × ${perPack} ${form.unit} = ${stockNum} ${form.unit}`
-                              : `1 ${form.packUnit} = ${perPack} ${form.unit}`}
-                          </div>
-                        )}
+                        {perPack > 1 && (() => {
+                          const pUnit = form.packUnit || 'pack';
+                          const divPreview = getStockDivisionDisplay({
+                            id: 'preview',
+                            name: 'preview',
+                            sku: '',
+                            category: 'General',
+                            unit: form.unit,
+                            packUnit: pUnit,
+                            unitsPerPack: perPack,
+                            costPrice: 0,
+                            sellingPrice: 0,
+                            stock: stockNum,
+                            lowStockThreshold: 0,
+                            updatedAt: '',
+                          });
+                          const barColor =
+                            stockNum <= 0
+                              ? 'var(--danger)'
+                              : stockNum < perPack
+                                ? 'var(--warning)'
+                                : 'var(--success)';
+                          return (
+                            <div
+                              className="tabular"
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                                padding: '8px 10px',
+                                borderRadius: 7,
+                                background: 'var(--surface)',
+                                border: '1px solid var(--border)',
+                                fontSize: 12.5,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                  fontWeight: 700,
+                                  color: 'var(--primary-ink)',
+                                }}
+                              >
+                                <span>
+                                  Stock Division:{' '}
+                                  {stockNum > 0 && stockNum < perPack && divPreview
+                                    ? `${divPreview.badgeText} (out of 1 ${pUnit})`
+                                    : stockNum > 0
+                                      ? `${packCount} ${pUnit} × ${perPack} ${form.unit} = ${stockNum} ${form.unit}`
+                                      : `1 ${pUnit} = ${perPack} ${form.unit}`}
+                                </span>
+                                {divPreview && (
+                                  <span style={{ color: barColor }}>
+                                    {divPreview.percent}% / 100%
+                                  </span>
+                                )}
+                              </div>
+                              {divPreview && (
+                                <>
+                                  <div
+                                    className="inv-stock-meter"
+                                    style={{ width: '100%', height: 8 }}
+                                    role="progressbar"
+                                    aria-valuenow={divPreview.percent}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                  >
+                                    <div
+                                      className="inv-stock-meter-fill"
+                                      style={{
+                                        width: `${divPreview.percent}%`,
+                                        background: barColor,
+                                      }}
+                                    />
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11.5,
+                                      color: 'var(--text-muted)',
+                                    }}
+                                  >
+                                    {divPreview.summaryText}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })()}

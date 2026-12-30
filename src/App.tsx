@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Database,
@@ -21,12 +21,25 @@ import {
   getTotalOutstandingDebt,
 } from './store/shopLogic';
 import { AppRoute, DashboardPage } from './pages/DashboardPage';
-import { BillingPage } from './pages/BillingPage';
-import { DebtLedgerPage } from './pages/DebtLedgerPage';
-import { InventoryPage } from './pages/InventoryPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { AuthPage } from './pages/AuthPage';
-import { AssetsLiabilitiesPanel } from './components/AssetsLiabilitiesPanel';
+
+const BillingPage = lazy(() =>
+  import('./pages/BillingPage').then((m) => ({ default: m.BillingPage })),
+);
+const DebtLedgerPage = lazy(() =>
+  import('./pages/DebtLedgerPage').then((m) => ({ default: m.DebtLedgerPage })),
+);
+const InventoryPage = lazy(() =>
+  import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const AssetsLiabilitiesPanel = lazy(() =>
+  import('./components/AssetsLiabilitiesPanel').then((m) => ({
+    default: m.AssetsLiabilitiesPanel,
+  })),
+);
 
 const ROUTE_META: Record<
   AppRoute,
@@ -351,11 +364,19 @@ function ShopAppShell() {
 
         <main className="page-content">
           {route === 'dashboard' && <DashboardPage onNavigate={setRoute} />}
-          {route === 'billing' && <BillingPage />}
-          {route === 'debt' && <DebtLedgerPage />}
-          {route === 'inventory' && <InventoryPage />}
-          {route === 'assets' && <AssetsLiabilitiesPanel />}
-          {route === 'settings' && <SettingsPage />}
+          <Suspense
+            fallback={
+              <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+                Loading page...
+              </div>
+            }
+          >
+            {route === 'billing' && <BillingPage />}
+            {route === 'debt' && <DebtLedgerPage />}
+            {route === 'inventory' && <InventoryPage />}
+            {route === 'assets' && <AssetsLiabilitiesPanel />}
+            {route === 'settings' && <SettingsPage />}
+          </Suspense>
         </main>
       </div>
     </div>
